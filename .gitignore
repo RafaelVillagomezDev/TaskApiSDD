@@ -156,3 +156,6 @@ graphify-out/
 
 # SonarQube: directorio de trabajo del scanner
 .scannerwork/
+
+# macOS
+.DS_Store
