@@ -557,6 +557,9 @@ TaskApiSDD/
 │   └── integration/           #   Setup del esquema `test` de PostgreSQL
 ├── Dockerfile.dev             # Imagen de desarrollo
 ├── docker-compose.dev.yml     # api + db en desarrollo
+├── docker-compose.debug.yml   # Se superpone al de desarrollo: la API con el inspector de Node en el puerto 9229
+├── .vscode/launch.json        # «Depurar API (Docker)»: VS Code se conecta al inspector
+├── docs/flujo-tareas.md       # Guía: recorrido de GET /tasks/:id y POST /tasks capa a capa
 ├── jest.config.ts             # Proyectos de Jest: unit, integration, performance
 ├── package.json
 ├── pnpm-workspace.yaml        # Autoriza los scripts de instalación de Prisma
@@ -739,6 +742,21 @@ docker compose -f docker-compose.dev.yml run --rm api pnpm prisma migrate dev --
 ```
 
 Si no tienes terminal interactiva (por ejemplo, desde un script), consulta la alternativa con `migrate diff` + `migrate deploy` en `AGENTS.md`.
+
+### Depurar una ruta con breakpoints
+
+`docker-compose.debug.yml` arranca la misma API (con recarga en caliente) y activa el inspector de Node en `127.0.0.1:9229`. Solo se publica en tu máquina, no en la red local.
+
+```bash
+docker compose -f docker-compose.dev.yml -f docker-compose.debug.yml up -d   # API en modo depuración
+docker compose -f docker-compose.dev.yml up -d                               # volver al modo normal
+```
+
+1. En VS Code, abre **Run and Debug** y lanza **«Depurar API (Docker)»** (`.vscode/launch.json`).
+2. Pon un breakpoint en cualquier `.ts` (por ejemplo, en `create` de `task.controller.ts`).
+3. Lanza la petición desde Postman o `curl`: la ejecución se para en el breakpoint y puedes ver `req`, `context` o `input`.
+
+Si guardas un fichero, vite-node recarga el código en el mismo proceso y los breakpoints siguen activos. Sin VS Code, abre `chrome://inspect` en Chrome y conéctate a `localhost:9229`.
 
 ### Explorar el código con un grafo (graphify, opcional)
 
