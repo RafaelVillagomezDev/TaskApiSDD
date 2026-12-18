@@ -132,6 +132,11 @@ describe('PrismaAlertRepository', () => {
   it('findPage ordena del más reciente al más antiguo, pagina y filtra por usuario (RF-02, RF-29, RF-39)', async () => {
     for (const date of ['2026-10-20', '2026-10-21', '2026-10-22']) {
       await repository.claimPeriod(daily(date), async () => [snapshot(date, date)]);
+      // created_at tiene precisión de milisegundo: dos avisos seguidos pueden empatar y el desempate por id es aleatorio
+      await prisma.alert.updateMany({
+        where: { userId: user1, periodStart: day(date).toUtcDate() },
+        data: { createdAt: new Date(`${date}T20:00:00Z`) },
+      });
     }
     await repository.claimPeriod(daily('2026-10-23', user2), async () => [snapshot('Ajena')]);
 
