@@ -1,0 +1,10 @@
+# Depuración de la API: se superpone a docker-compose.dev.yml
+#   docker compose -f docker-compose.dev.yml -f docker-compose.debug.yml up -d
+# Arranca el mismo `vite-node --watch` con el inspector de Node en el puerto 9229. El flag va en el
+# comando y no en NODE_OPTIONS para que `exec api pnpm test` y el propio pnpm no intenten abrir el mismo puerto
+services:
+  api:
+    command: ["node", "--inspect=0.0.0.0:9229", "node_modules/vite-node/dist/cli.mjs", "--watch", "src/server.main.ts"]
+    ports:
+      # Solo en el loopback del host: el inspector permite ejecutar código en el proceso
+      - "127.0.0.1:9229:9229"

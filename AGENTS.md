@@ -28,6 +28,9 @@ El código fuente se organiza en módulos de negocio independientes bajo `src/mo
 ├── Dockerfile.dev                # Imagen de desarrollo (dependencias de dev, hot reload, código montado como volumen)
 ├── Dockerfile.prod               # Imagen de producción (multi-stage: build con Vite → poda de devDependencies → runtime mínimo con NODE_ENV=production y usuario node)
 ├── docker-compose.dev.yml        # Orquesta api (Dockerfile.dev) + PostgreSQL con .env.dev
+├── docker-compose.debug.yml      # Se superpone a docker-compose.dev.yml: la API con el inspector de Node en 127.0.0.1:9229
+├── .vscode/launch.json           # Configuración «Depurar API (Docker)»: VS Code se conecta al inspector (remoteRoot /app)
+├── docs/                         # Guías de apoyo para personas (flujo-tareas.md: recorrido de GET /tasks/:id y POST /tasks)
 ├── docker-compose.prod.yml       # Proyecto taskapisdd-prod: api (Dockerfile.prod) + PostgreSQL con .env.prod y el servicio migrate de un solo uso
 ├── .env.dev                      # Variables de desarrollo (no versionado), cargado por docker-compose.dev.yml
 ├── .env.prod                     # Variables de producción (no versionado), cargado por docker-compose.prod.yml
@@ -87,7 +90,10 @@ docker compose -f docker-compose.dev.yml down -v                  # Parar y borr
 docker compose -f docker-compose.dev.yml exec api pnpm add <pkg>  # Añadir una dependencia dentro del contenedor
 docker compose -f docker-compose.dev.yml up --build -d -V         # Tras cambiar package.json (o un pull que lo cambie): reconstruir y renovar el volumen de node_modules
 docker compose -f docker-compose.dev.yml cp api:/app/node_modules ./  # Copiar node_modules del contenedor al host para que el editor vea los tipos (tras clonar o cambiar dependencias)
+docker compose -f docker-compose.dev.yml -f docker-compose.debug.yml up -d  # Levantar la API con el inspector de Node (puerto 9229) para depurar con breakpoints
 ```
+
+> **Depuración:** con `docker-compose.debug.yml`, la configuración «Depurar API (Docker)» de `.vscode/launch.json` se conecta al inspector y los breakpoints en los `.ts` funcionan gracias a los source maps de vite-node. El flag `--inspect` va en el `command` y no en `NODE_OPTIONS`, para que `exec api pnpm test` y el propio pnpm no intenten abrir el mismo puerto. El puerto solo se publica en `127.0.0.1`, porque el inspector permite ejecutar código en el proceso.
 
 > **`node_modules` vive en un volumen anónimo del contenedor** (`/app/node_modules` en `docker-compose.dev.yml`), así que el montaje del código no lo pisa. Consecuencias:
 > - `docker compose ... run --rm api pnpm install` ya **no** sirve: instala en un volumen temporal que se borra al terminar.
