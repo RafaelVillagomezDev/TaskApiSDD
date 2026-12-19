@@ -845,12 +845,12 @@ Progreso en [`tasks.md`](sdd/001-taskApiSDD-mvp/tasks.md):
 **Producción** (T028, T029, T129): imagen multi-stage de 382 MB con `NODE_ENV=production`, `TZ=UTC`, usuario `node` y solo las dependencias de producción, en su propio proyecto de Compose (`taskapisdd-prod`), que convive con desarrollo:
 
 ```bash
-docker compose -f docker-compose.prod.yml run --rm migrate      # 1. migraciones (servicio de un solo uso con el CLI de prisma)
-docker compose -f docker-compose.prod.yml up --build -d         # 2. API en el puerto 3000 (API_HOST_PORT=3001 si desarrollo ya lo ocupa)
+docker compose -f docker-compose.prod.yml up --build -d         # migraciones (servicio migrate) y después la API en 127.0.0.1:3000 (API_HOST_PORT=3001 si desarrollo ya lo ocupa)
+docker compose -f docker-compose.prod.yml run --rm migrate      # solo las migraciones
 docker compose -f docker-compose.prod.yml down                  # parar (con -v borra su base de datos)
 ```
 
-Necesita `.env.prod` con las mismas variables que `.env.dev` y `PORT=3000`. La guía completa está en `quickstart.md` (QS-R). Desde la H4 de la 002 la API identifica al usuario solo por su sesión (cookies `HttpOnly`, `Secure` y `SameSite=Strict`, y `X-CSRF-Token`); en producción necesita además `SESSION_ENCRYPTION_KEY` y `CORS_ORIGIN` en `.env.prod`. Queda por ejecutar contra producción la guía QS-R de la 002 (cookies y CORS).
+Necesita `.env.prod` (o `.env`, el que escribe Dokploy) con las mismas variables que `.env.dev` y `PORT=3000`. La API solo se publica en el loopback del host: desde fuera se llega por el proxy con HTTPS. En `https://apikompitu.yandrydev.cloud` se despliega con Dokploy como servicio Compose; los pasos están en `AGENTS.md` (§3, Producción). La guía completa está en `quickstart.md` (QS-R). Desde la H4 de la 002 la API identifica al usuario solo por su sesión (cookies `HttpOnly`, `Secure` y `SameSite=Strict`, y `X-CSRF-Token`); en producción necesita además `SESSION_ENCRYPTION_KEY` y `CORS_ORIGIN` en `.env.prod`. Queda por ejecutar contra producción la guía QS-R de la 002 (cookies y CORS).
 
 ---
 
