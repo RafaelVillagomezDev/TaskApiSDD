@@ -66,4 +66,16 @@ describe('ConfirmPasswordUseCase', () => {
       code: 'INVALID_TOKEN',
     });
   });
+
+  it('bloqueada → TOO_MANY_ATTEMPTS con el tiempo restante y Retry-After (RF-36 y RF-37 de la 006)', async () => {
+    for (let attempt = 0; attempt < MAX_FAILED_ATTEMPTS; attempt++) {
+      await expect(useCase.execute(userId, WRONG)).rejects.toMatchObject({ code: 'WRONG_PASSWORD' });
+    }
+    clock.advance(5 * 60_000);
+    await expect(useCase.execute(userId, PASSWORD)).rejects.toMatchObject({
+      code: 'TOO_MANY_ATTEMPTS',
+      message: 'Demasiados intentos fallidos: podrás volver a intentarlo en 10 minutos.',
+      retryAfterSeconds: 10 * 60,
+    });
+  });
 });

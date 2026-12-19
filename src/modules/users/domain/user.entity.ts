@@ -12,13 +12,17 @@ export interface UserProps {
   // Cadena PHC de Argon2id; nunca la contraseña (RNF-03)
   passwordHash: string;
   createdAt: Date;
+  // Primera verificación del email; null = sin verificar (RF-01 de la 006)
+  emailVerifiedAt: Date | null;
 }
 
-// Datos para crear una cuenta
+// Datos para crear una cuenta. Sin `emailVerifiedAt` nace sin verificar (RF-01 de la 006); con la verificación
+// automática, verificada (RF-38 de la 006)
 export interface NewUser {
   email: string;
   name: string | null;
   passwordHash: string;
+  emailVerifiedAt?: Date | null;
 }
 
 // Nombre recortado; vacío o solo espacios → null (RF-05)
@@ -32,7 +36,11 @@ export class User {
   private constructor(private readonly props: UserProps) {}
 
   static restore(props: UserProps): User {
-    return new User({ ...props, createdAt: new Date(props.createdAt) });
+    return new User({
+      ...props,
+      createdAt: new Date(props.createdAt),
+      emailVerifiedAt: props.emailVerifiedAt ? new Date(props.emailVerifiedAt) : null,
+    });
   }
 
   // Cambia el nombre visible (RF-26)
@@ -63,5 +71,14 @@ export class User {
 
   get createdAt(): Date {
     return new Date(this.props.createdAt);
+  }
+
+  get emailVerifiedAt(): Date | null {
+    return this.props.emailVerifiedAt ? new Date(this.props.emailVerifiedAt) : null;
+  }
+
+  // Sin verificar no se puede iniciar sesión (RF-08 de la 006)
+  get isEmailVerified(): boolean {
+    return this.props.emailVerifiedAt !== null;
   }
 }

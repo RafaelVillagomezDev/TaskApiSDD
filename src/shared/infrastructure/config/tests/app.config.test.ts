@@ -9,6 +9,9 @@ const TEST_SECRETS = [
 ];
 // Texto inventado con forma de clave real, para los casos que no deben tratarse como clave de prueba
 const REAL_LIKE_SECRET = '0x4AAAAAAAinventadaParaLosTests';
+// Clave de Resend inventada (RNF-02 de la 006): nunca una real
+const RESEND_KEY = 're_test_key';
+const SENDER = 'Kompitu <no-reply@mail.yandrydev.cloud>';
 
 const valid = {
   SESSION_ENCRYPTION_KEY: KEY,
@@ -16,12 +19,16 @@ const valid = {
   TURNSTILE_SECRET: TEST_SECRETS[0],
   TURNSTILE_ALLOWED_HOSTNAMES: 'example.com,localhost',
   TURNSTILE_ENFORCE: 'true',
+  RESEND_API_KEY: RESEND_KEY,
+  EMAIL_FROM: SENDER,
+  EMAIL_AUTO_VERIFY: 'true',
 };
 const production = {
   ...valid,
   NODE_ENV: 'production',
   TURNSTILE_SECRET: REAL_LIKE_SECRET,
   TURNSTILE_ALLOWED_HOSTNAMES: 'kompitu.yandrydev.cloud',
+  EMAIL_AUTO_VERIFY: 'false',
 };
 
 describe('loadAppConfig', () => {
@@ -131,6 +138,54 @@ describe('loadAppConfig', () => {
     it('los errores no incluyen el valor de la clave secreta (RNF-02)', () => {
       expect(() => loadAppConfig({ ...production, TURNSTILE_SECRET: TEST_SECRETS[1] })).toThrow(
         expect.not.objectContaining({ message: expect.stringContaining(TEST_SECRETS[1]) }),
+      );
+    });
+  });
+
+  describe('Emails (RF-33, RF-34, RF-39, RF-40 y RNF-02 de la 006)', () => {
+    it('lee la clave de Resend, el remitente y la verificación automática', () => {
+      expect(loadAppConfig(valid).email).toEqual({ resendApiKey: RESEND_KEY, from: SENDER, autoVerify: true });
+    });
+
+    it('EMAIL_AUTO_VERIFY=false desactiva la verificación automática', () => {
+      expect(loadAppConfig({ ...valid, EMAIL_AUTO_VERIFY: 'false' }).email.autoVerify).toBe(false);
+    });
+
+    it.each([
+      ['RESEND_API_KEY', 'falta', undefined],
+      ['RESEND_API_KEY', 'está vacía', ''],
+      ['EMAIL_FROM', 'falta', undefined],
+      ['EMAIL_FROM', 'está vacía', ''],
+      ['EMAIL_AUTO_VERIFY', 'falta', undefined],
+      ['EMAIL_AUTO_VERIFY', 'no es true ni false', 'yes'],
+      ['EMAIL_AUTO_VERIFY', 'está en mayúsculas', 'TRUE'],
+    ])('no arranca si %s %s, nombrando la variable', (variable, _case, value) => {
+      expect(() => loadAppConfig({ ...valid, [variable]: value })).toThrow(new RegExp(variable));
+    });
+
+    it('acepta en producción el remitente de mail.yandrydev.cloud sin verificación automática', () => {
+      expect(loadAppConfig(production).email).toEqual({ resendApiKey: RESEND_KEY, from: SENDER, autoVerify: false });
+    });
+
+    it.each(['Kompitu <onboarding@resend.dev>', 'onboarding@resend.dev', 'Kompitu <no-reply@RESEND.DEV>'])(
+      'en producción no arranca con el remitente de pruebas %s',
+      (from) => {
+        expect(() => loadAppConfig({ ...production, EMAIL_FROM: from })).toThrow(/EMAIL_FROM/);
+      },
+    );
+
+    it('en producción no arranca con la verificación automática activada', () => {
+      expect(() => loadAppConfig({ ...production, EMAIL_AUTO_VERIFY: 'true' })).toThrow(/EMAIL_AUTO_VERIFY/);
+    });
+
+    it('fuera de producción acepta el remitente de pruebas y la verificación automática', () => {
+      const config = loadAppConfig({ ...valid, NODE_ENV: 'development', EMAIL_FROM: 'onboarding@resend.dev' });
+      expect(config.email).toEqual({ resendApiKey: RESEND_KEY, from: 'onboarding@resend.dev', autoVerify: true });
+    });
+
+    it('los errores no incluyen el valor de la clave de Resend (RNF-02)', () => {
+      expect(() => loadAppConfig({ ...production, EMAIL_AUTO_VERIFY: 'true' })).toThrow(
+        expect.not.objectContaining({ message: expect.stringContaining(RESEND_KEY) }),
       );
     });
   });

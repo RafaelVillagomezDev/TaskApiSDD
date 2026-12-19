@@ -49,7 +49,8 @@ describe('LoginUseCase', () => {
       checkReplayAndAction: true,
     });
     useCase = new LoginUseCase(users, sessions, loginAttempts, hasher, tokens, cipher, clock, verifyTurnstile);
-    await users.create({ email: EMAIL, name: 'Ana', passwordHash: await hasher.hash(PASSWORD) });
+    // Verificada: los casos de la 002 y la 005 no dependen de la verificación de la 006
+    await users.create({ email: EMAIL, name: 'Ana', passwordHash: await hasher.hash(PASSWORD), emailVerifiedAt: clock.now() });
   });
 
   it('abre una sesión de 15 min / 7 días / 30 días y devuelve la cuenta y tres tokens distintos (RF-07, RF-24)', async () => {
@@ -216,6 +217,59 @@ describe('LoginUseCase', () => {
     it('sin token no consulta a Cloudflare: lo decide el modo en el schema (RF-15)', async () => {
       await useCase.execute({ email: EMAIL, password: PASSWORD });
       expect(verifier.requests).toHaveLength(0);
+    });
+  });
+
+  describe('verificación del email y tiempo de bloqueo (spec 006)', () => {
+    const PENDING = 'pendiente@example.com';
+
+    beforeEach(async () => {
+      await users.create({ email: PENDING, name: null, passwordHash: await hasher.hash(PASSWORD) });
+    });
+
+    const notVerified = () =>
+      expect(useCase.execute({ email: PENDING, password: PASSWORD })).rejects.toMatchObject({
+        code: 'EMAIL_NOT_VERIFIED',
+      });
+
+    it('cuenta sin verificar y contraseña correcta → EMAIL_NOT_VERIFIED, sin sesión y con un fallo registrado (RF-08, RF-09)', async () => {
+      await notVerified();
+      expect(sessions.count()).toBe(0);
+      expect(loginAttempts.has(PENDING)).toBe(true);
+    });
+
+    it('cuenta sin verificar y contraseña incorrecta → INVALID_CREDENTIALS (RF-08)', async () => {
+      await expect(useCase.execute({ email: PENDING, password: WRONG })).rejects.toMatchObject({
+        code: 'INVALID_CREDENTIALS',
+      });
+    });
+
+    it(`${MAX_FAILED_ATTEMPTS} intentos sin verificar bloquean: el siguiente → TOO_MANY_ATTEMPTS con el tiempo restante (RF-09, RF-36, RF-37)`, async () => {
+      for (let attempt = 0; attempt < MAX_FAILED_ATTEMPTS; attempt++) await notVerified();
+      clock.advance(60_000);
+      await expect(useCase.execute({ email: PENDING, password: PASSWORD })).rejects.toMatchObject({
+        code: 'TOO_MANY_ATTEMPTS',
+        message: 'Demasiados intentos fallidos: podrás volver a intentarlo en 14 minutos.',
+        retryAfterSeconds: 14 * 60,
+      });
+    });
+
+    it('bloqueado, a falta de 30 s el mensaje dice «1 minuto» (RF-36)', async () => {
+      await failTimes(MAX_FAILED_ATTEMPTS);
+      clock.advance(15 * 60_000 - 30_000);
+      await expect(useCase.execute({ email: EMAIL, password: PASSWORD })).rejects.toMatchObject({
+        message: 'Demasiados intentos fallidos: podrás volver a intentarlo en 1 minuto.',
+        retryAfterSeconds: 30,
+      });
+    });
+
+    it('tras verificar, el login entra y pone a cero los intentos (RF-08, RF-10 de la 002)', async () => {
+      await notVerified();
+      const pending = await users.findByEmail(PENDING);
+      if (!pending) throw new Error('Cuenta inexistente');
+      await users.markEmailVerified(pending.id, clock.now());
+      await expect(useCase.execute({ email: PENDING, password: PASSWORD })).resolves.toBeDefined();
+      expect(loginAttempts.has(PENDING)).toBe(false);
     });
   });
 });

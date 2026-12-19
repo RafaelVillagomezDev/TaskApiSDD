@@ -1,4 +1,10 @@
-import { FAILURE_WINDOW_MS, LOCK_DURATION_MS, LoginThrottle, MAX_FAILED_ATTEMPTS } from '../login-throttle.value-object.js';
+import {
+  FAILURE_WINDOW_MS,
+  LOCK_DURATION_MS,
+  LoginThrottle,
+  MAX_FAILED_ATTEMPTS,
+  tooManyAttemptsError,
+} from '../login-throttle.value-object.js';
 
 const at = (time: string) => new Date(`2026-10-28T${time}Z`);
 
@@ -54,5 +60,32 @@ describe('LoginThrottle', () => {
     const locked = failures('10:00:00', '10:01:00', '10:02:00', '10:03:00', '10:04:00');
     expect(locked.isStale(at('10:18:00'))).toBe(false);
     expect(locked.isStale(at('10:19:00'))).toBe(true);
+  });
+
+  describe('tiempo restante del bloqueo (RF-36 y RF-37 de la 006)', () => {
+    // Bloqueado a las 10:04:00 hasta las 10:19:00
+    const locked = () => failures('10:00:00', '10:01:00', '10:02:00', '10:03:00', '10:04:00');
+
+    it('sin bloqueo o con el bloqueo vencido no queda tiempo', () => {
+      expect(LoginThrottle.empty().remainingLockMs(at('10:00:00'))).toBe(0);
+      expect(locked().remainingLockMs(at('10:19:00'))).toBe(0);
+    });
+
+    it('con el bloqueo vigente devuelve los milisegundos que faltan', () => {
+      expect(locked().remainingLockMs(at('10:06:59'))).toBe(721_000);
+    });
+
+    it.each([
+      ['12 min 1 s', '10:06:59', 'en 13 minutos.', 721],
+      ['30 s', '10:18:30', 'en 1 minuto.', 30],
+      ['15 min exactos', '10:04:00', 'en 15 minutos.', 900],
+      ['0,5 s', '10:18:59.500', 'en 1 minuto.', 1],
+    ])('a %s del fin: mensaje «%s» redondeado hacia arriba y Retry-After en segundos', (_case, time, tail, seconds) => {
+      const error = tooManyAttemptsError(locked(), at(time));
+      expect(error.code).toBe('TOO_MANY_ATTEMPTS');
+      expect(error.status).toBe(429);
+      expect(error.message).toBe(`Demasiados intentos fallidos: podrás volver a intentarlo ${tail}`);
+      expect(error.retryAfterSeconds).toBe(seconds);
+    });
   });
 });

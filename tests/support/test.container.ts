@@ -51,10 +51,16 @@ import { IssueCsrfTokenUseCase } from '../../src/modules/users/application/issue
 import { LoginUseCase } from '../../src/modules/users/application/login.use-case.js';
 import { LogoutUseCase } from '../../src/modules/users/application/logout.use-case.js';
 import { RefreshSessionUseCase } from '../../src/modules/users/application/refresh-session.use-case.js';
+import { RequestEmailVerificationUseCase } from '../../src/modules/users/application/request-email-verification.use-case.js';
+import { RequestPasswordResetUseCase } from '../../src/modules/users/application/request-password-reset.use-case.js';
+import { ResetPasswordUseCase } from '../../src/modules/users/application/reset-password.use-case.js';
+import { SendEmailTokenUseCase } from '../../src/modules/users/application/send-email-token.use-case.js';
 import { UpdateProfileUseCase } from '../../src/modules/users/application/update-profile.use-case.js';
+import { VerifyEmailUseCase } from '../../src/modules/users/application/verify-email.use-case.js';
 import { RegisterUserUseCase } from '../../src/modules/users/application/register-user.use-case.js';
 import { VerifySessionCsrfUseCase } from '../../src/modules/users/application/verify-session-csrf.use-case.js';
 import { VerifyTurnstileUseCase } from '../../src/modules/users/application/verify-turnstile.use-case.js';
+import { AccountEmailController } from '../../src/modules/users/infrastructure/account-email.controller.js';
 import { AesGcmGraceCipher } from '../../src/modules/users/infrastructure/aes-gcm-grace-cipher.adapter.js';
 import { AesGcmSecretCipher } from '../../src/modules/users/infrastructure/aes-gcm-secret-cipher.adapter.js';
 import { AuthController } from '../../src/modules/users/infrastructure/auth.controller.js';
@@ -67,11 +73,13 @@ import { createPresessionCsrfMiddleware } from '../../src/modules/users/infrastr
 import { createSessionMiddleware } from '../../src/modules/users/infrastructure/session.middleware.js';
 import { createRequestContextMiddleware } from '../../src/shared/infrastructure/http/request-context.middleware.js';
 import { IntlTimeZoneAdapter } from '../../src/shared/infrastructure/time/intl-time-zone.adapter.js';
+import { FakeAccountEmailSender } from './fake-account-email-sender.adapter.js';
 import { FakeClock } from './fake-clock.adapter.js';
 import { FakePasswordHasher } from './fake-password-hasher.adapter.js';
 import { FAKE_TURNSTILE_HOSTNAME, FakeTurnstileVerifier, turnstileTokenFor } from './fake-turnstile-verifier.adapter.js';
 import { InMemoryAlertRepository } from './in-memory-alert.repository.js';
 import { InMemoryCsrfTokenRepository } from './in-memory-csrf-token.repository.js';
+import { InMemoryEmailTokenRepository } from './in-memory-email-token.repository.js';
 import { InMemoryLoginAttemptRepository } from './in-memory-login-attempt.repository.js';
 import { InMemoryPomodoroRepository } from './in-memory-pomodoro.repository.js';
 import { InMemorySessionRepository } from './in-memory-session.repository.js';
@@ -105,6 +113,9 @@ export interface TestContainer extends AppContainer {
   // Cloudflare simulado y huellas de los tokens recibidos (RNF-04 de la 005)
   turnstileVerifier: FakeTurnstileVerifier;
   turnstileTokens: InMemoryTurnstileTokenRepository;
+  // Resend simulado y huellas de los tokens de email (RNF-05 de la 006)
+  accountEmailSender: FakeAccountEmailSender;
+  emailTokens: InMemoryEmailTokenRepository;
 }
 
 export interface TestContainerOptions {
@@ -114,11 +125,17 @@ export interface TestContainerOptions {
     // Clave secreta de prueba: ni se reserva el token ni se comprueba la acción (RF-06b, RF-33). Por defecto, false
     testSecret?: boolean;
   };
+  email?: {
+    // Verificación automática al registrarse (RF-38 de la 006). Por defecto true: los tests de las specs
+    // anteriores registran e inician sesión sin pasar por el email
+    autoVerify?: boolean;
+  };
 }
 
 export function createTestContainer(options: TestContainerOptions = {}): TestContainer {
   const turnstileEnforce = options.turnstile?.enforce ?? true;
   const turnstileTestSecret = options.turnstile?.testSecret ?? false;
+  const emailAutoVerify = options.email?.autoVerify ?? true;
   const clock = new FakeClock('2026-10-24T10:00:00Z');
   const timeZones = new IntlTimeZoneAdapter();
   const tasks = new InMemoryTaskRepository();
@@ -180,14 +197,25 @@ export function createTestContainer(options: TestContainerOptions = {}): TestCon
     allowedHostnames: [FAKE_TURNSTILE_HOSTNAME],
     checkReplayAndAction: !turnstileTestSecret,
   });
+  const accountEmailSender = new FakeAccountEmailSender();
+  const emailTokens = new InMemoryEmailTokenRepository();
+  const sendEmailToken = new SendEmailTokenUseCase(emailTokens, accountEmailSender, tokens, clock);
+  const authBodySchemas = createAuthBodySchemas({ turnstileRequired: turnstileEnforce });
   const authRouter = createAuthRouter({
     controller: new AuthController(
       new IssueCsrfTokenUseCase(tokens, csrfTokens, clock),
-      new RegisterUserUseCase(users, passwordHasher, verifyTurnstile),
+      new RegisterUserUseCase(users, passwordHasher, verifyTurnstile, sendEmailToken, clock, emailAutoVerify),
       new LoginUseCase(users, sessions, loginAttempts, passwordHasher, tokens, secretCipher, clock, verifyTurnstile),
       new LogoutUseCase(sessions, tokens, verifyCsrf),
       new RefreshSessionUseCase(sessions, tokens, new AesGcmGraceCipher(secretCipher), verifyCsrf, clock),
-      createAuthBodySchemas({ turnstileRequired: turnstileEnforce }),
+      authBodySchemas,
+    ),
+    accountEmail: new AccountEmailController(
+      new VerifyEmailUseCase(emailTokens, users, tokens, clock),
+      new RequestEmailVerificationUseCase(users, sendEmailToken, verifyTurnstile),
+      new RequestPasswordResetUseCase(users, sendEmailToken, verifyTurnstile),
+      new ResetPasswordUseCase(emailTokens, users, sessions, loginAttempts, passwordHasher, tokens, clock),
+      authBodySchemas,
     ),
     presessionCsrf: createPresessionCsrfMiddleware({ tokens, csrfTokens, clock }),
   });
@@ -249,6 +277,8 @@ export function createTestContainer(options: TestContainerOptions = {}): TestCon
     settlePomodoros,
     turnstileVerifier,
     turnstileTokens,
+    accountEmailSender,
+    emailTokens,
     corsOrigin: FRONTEND_ORIGIN,
     routers: [authRouter, meRouter, taskRouter, streakRouter, alertRouter, pomodoroRouter],
   };

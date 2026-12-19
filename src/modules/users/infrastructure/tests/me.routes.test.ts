@@ -240,16 +240,23 @@ describe('rutas de /me', () => {
   });
 
   describe('PATCH /me/password', () => {
-    it('cambia la contraseña → 200 con data null; la otra sesión se cierra y la actual sigue (RF-27, HU-06)', async () => {
+    it('cambia la contraseña → 200 con data null, borra las cookies y cierra todas las sesiones, también la actual (RF-21 y CE-04 de la 006)', async () => {
       const laptop = await signIn(server);
       const phone = await signIn(server);
-      const { status, body } = await changePassword({ currentPassword: TEST_PASSWORD, newPassword: NEW_PASSWORD }, phone);
+      const { response, status, body } = await changePassword(
+        { currentPassword: TEST_PASSWORD, newPassword: NEW_PASSWORD },
+        phone,
+      );
       expect(status).toBe(200);
       expect(body).toEqual({ success: true, status: 200, message: 'Contraseña cambiada con éxito', data: null });
-      expect((await me({ Cookie: phone.Cookie })).status).toBe(200);
-      expect((await me({ Cookie: laptop.Cookie })).body.error?.code).toBe('INVALID_TOKEN');
-      const refresh = await server.request('/auth/refresh', { method: 'POST', headers: laptop });
-      expect(((await refresh.json()) as Envelope).error?.code).toBe('INVALID_REFRESH_TOKEN');
+      const cleared = response.headers.getSetCookie();
+      expect(cleared.map((cookie) => cookie.split('=')[0])).toEqual(['access_token', 'refresh_token']);
+      expect(cleared.every((cookie) => cookie.includes('Expires=Thu, 01 Jan 1970'))).toBe(true);
+      for (const session of [phone, laptop]) {
+        expect((await me({ Cookie: session.Cookie })).body.error?.code).toBe('INVALID_TOKEN');
+        const refresh = await server.request('/auth/refresh', { method: 'POST', headers: session });
+        expect(((await refresh.json()) as Envelope).error?.code).toBe('INVALID_REFRESH_TOKEN');
+      }
     });
 
     it('después, el login con la anterior → INVALID_CREDENTIALS y con la nueva → 200 (RF-27, HU-06)', async () => {
@@ -261,10 +268,15 @@ describe('rutas de /me', () => {
     it('con la contraseña actual errónea → 403 WRONG_PASSWORD y no cambia nada (RF-28)', async () => {
       const laptop = await signIn(server);
       const phone = await signIn(server);
-      const { status, body } = await changePassword({ currentPassword: WRONG, newPassword: NEW_PASSWORD }, phone);
+      const { response, status, body } = await changePassword(
+        { currentPassword: WRONG, newPassword: NEW_PASSWORD },
+        phone,
+      );
       expect(status).toBe(403);
       expect(body.error?.code).toBe('WRONG_PASSWORD');
+      expect(response.headers.getSetCookie()).toEqual([]);
       expect((await me({ Cookie: laptop.Cookie })).status).toBe(200);
+      expect((await me({ Cookie: phone.Cookie })).status).toBe(200);
       expect((await login(TEST_PASSWORD)).status).toBe(200);
     });
 
@@ -279,6 +291,9 @@ describe('rutas de /me', () => {
       const locked = await changePassword({ currentPassword: TEST_PASSWORD, newPassword: NEW_PASSWORD }, session);
       expect(locked.status).toBe(429);
       expect(locked.body.error?.code).toBe('TOO_MANY_ATTEMPTS');
+      // Tiempo restante en el mensaje y en Retry-After (RF-36 y RF-37 de la 006)
+      expect(locked.body.error?.message).toBe('Demasiados intentos fallidos: podrás volver a intentarlo en 15 minutos.');
+      expect(locked.response.headers.get('retry-after')).toBe(String(15 * 60));
       expect((await login(TEST_PASSWORD)).body.error?.code).toBe('TOO_MANY_ATTEMPTS');
       const tasks = await server.request('/tasks', { headers: { ...clientHeaders(), ...session } });
       expect(tasks.status).toBe(200);

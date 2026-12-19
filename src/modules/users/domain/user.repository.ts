@@ -9,6 +9,8 @@ export interface UserRepository {
   findByEmail(email: string): Promise<User | null>;
   updateName(id: string, name: string | null): Promise<User>;
   updatePasswordHash(id: string, passwordHash: string): Promise<void>;
+  // Marca el email como verificado en `at`, solo si aún no lo estaba: conserva la primera fecha (D-9 de la 006)
+  markEmailVerified(id: string, at: Date): Promise<void>;
   // Borra la cuenta y, en cascada, todos sus datos (RF-29, D-9)
   delete(id: string): Promise<void>;
 }

@@ -25,6 +25,17 @@ const LOCAL_HOSTNAMES: ReadonlySet<string> = new Set(['localhost', '127.0.0.1', 
 
 const PRODUCTION = 'production';
 
+// Dominio de pruebas de Resend: solo entrega al dueño de la cuenta, así que producción no lo admite (RF-34 de la 006)
+const RESEND_TEST_DOMAIN = 'resend.dev';
+
+// Dominio del remitente, con o sin nombre visible: «Kompitu <no-reply@mail.yandrydev.cloud>» → mail.yandrydev.cloud
+const senderDomain = (from: string): string =>
+  from
+    .slice(from.lastIndexOf('@') + 1)
+    .replace('>', '')
+    .trim()
+    .toLowerCase();
+
 // Lista separada por comas: sin espacios, en minúsculas y sin elementos vacíos
 const toHostnameList = (value: string): string[] =>
   value
@@ -46,11 +57,15 @@ const configSchema = z.object({
     .transform(toHostnameList)
     .refine((hostnames) => hostnames.length > 0, 'Debe tener al menos un host'),
   TURNSTILE_ENFORCE: z.enum(['true', 'false'], { error: 'Debe ser true o false' }),
+  RESEND_API_KEY: z.string({ error: 'Falta la variable' }).min(1, 'No puede estar vacía'),
+  EMAIL_FROM: z.string({ error: 'Falta la variable' }).min(1, 'No puede estar vacía'),
+  EMAIL_AUTO_VERIFY: z.enum(['true', 'false'], { error: 'Debe ser true o false' }),
 });
 
 type ParsedConfig = z.output<typeof configSchema>;
 
-// En producción, ni hosts locales ni claves de prueba (RF-19 de la 005). Nombra la variable, nunca su valor
+// En producción, ni hosts locales ni claves de prueba (RF-19 de la 005), ni remitente de pruebas ni verificación
+// automática (RF-34 y RF-40 de la 006). Nombra la variable, nunca su valor
 function productionProblems(config: ParsedConfig): string[] {
   if (config.NODE_ENV !== PRODUCTION) {
     return [];
@@ -62,6 +77,12 @@ function productionProblems(config: ParsedConfig): string[] {
   if (TURNSTILE_TEST_SECRETS.includes(config.TURNSTILE_SECRET)) {
     problems.push('TURNSTILE_SECRET: No admite una clave de prueba de Cloudflare en producción');
   }
+  if (senderDomain(config.EMAIL_FROM) === RESEND_TEST_DOMAIN) {
+    problems.push('EMAIL_FROM: No admite el remitente de pruebas de Resend en producción');
+  }
+  if (config.EMAIL_AUTO_VERIFY === 'true') {
+    problems.push('EMAIL_AUTO_VERIFY: No admite la verificación automática en producción');
+  }
   return problems;
 }
 
@@ -70,6 +91,16 @@ export interface AppConfig {
   // Único origen del frontend que puede usar la API con cookies (RF-35)
   corsOrigin: string;
   turnstile: TurnstileConfig;
+  email: EmailConfig;
+}
+
+// Envío de emails con Resend (spec 006)
+export interface EmailConfig {
+  resendApiKey: string;
+  // Remitente, con nombre visible: Kompitu <no-reply@mail.yandrydev.cloud> (S-01)
+  from: string;
+  // true: las cuentas nacen verificadas y no se envía el email de verificación; nunca en producción (RF-38, RF-40)
+  autoVerify: boolean;
 }
 
 // Verificación de Cloudflare Turnstile en el login y el registro (spec 005)
@@ -102,6 +133,11 @@ export function loadAppConfig(env: Record<string, string | undefined> = process.
       allowedHostnames: config.TURNSTILE_ALLOWED_HOSTNAMES,
       enforce: config.TURNSTILE_ENFORCE === 'true',
       usesTestSecret: TURNSTILE_TEST_SECRETS.includes(config.TURNSTILE_SECRET),
+    },
+    email: {
+      resendApiKey: config.RESEND_API_KEY,
+      from: config.EMAIL_FROM,
+      autoVerify: config.EMAIL_AUTO_VERIFY === 'true',
     },
   };
 }

@@ -2,7 +2,9 @@ import {
   changePasswordBodySchema,
   createAuthBodySchemas,
   deleteAccountBodySchema,
+  resetPasswordBodySchema,
   updateProfileBodySchema,
+  verifyEmailBodySchema,
 } from '../user.schema.js';
 
 // En modo opcional, el registro y el login aceptan los mismos cuerpos que en la 002 (RF-15 de la 005)
@@ -212,5 +214,51 @@ describe('deleteAccountBodySchema', () => {
     ['con un número', { password: 123456789012 }],
   ])('%s → se rechaza', (_case, input) => {
     expect(deleteAccountBodySchema.safeParse(input).success).toBe(false);
+  });
+});
+
+describe('emailRequestBodySchema (RF-10, RF-14 de la 006)', () => {
+  it('normaliza el email y, en modo obligatorio, exige el token de Turnstile', () => {
+    expect(required.emailRequestBodySchema.parse({ email: ' Ana@Example.COM ', turnstileToken: 't' })).toEqual({
+      email: 'ana@example.com',
+      turnstileToken: 't',
+    });
+    expect(required.emailRequestBodySchema.safeParse({ email: 'ana@example.com' }).success).toBe(false);
+  });
+
+  it('en modo opcional acepta el email sin token', () => {
+    const optional = createAuthBodySchemas({ turnstileRequired: false });
+    expect(optional.emailRequestBodySchema.parse({ email: 'ana@example.com' })).toEqual({ email: 'ana@example.com' });
+  });
+
+  it('un email mal formado se rechaza', () => {
+    expect(required.emailRequestBodySchema.safeParse({ email: 'no-es-un-email', turnstileToken: 't' }).success).toBe(false);
+  });
+});
+
+describe('verifyEmailBodySchema y resetPasswordBodySchema (RF-16, RF-28 de la 006)', () => {
+  it('aceptan un token de 1 a 256 caracteres tal cual', () => {
+    expect(verifyEmailBodySchema.parse({ token: 'a'.repeat(256) })).toEqual({ token: 'a'.repeat(256) });
+    expect(resetPasswordBodySchema.parse({ token: 'x', newPassword: 'correct horse battery' })).toEqual({
+      token: 'x',
+      newPassword: 'correct horse battery',
+    });
+  });
+
+  it.each([
+    ['sin token', {}],
+    ['con token vacío', { token: '' }],
+    ['con token de 257 caracteres', { token: 'a'.repeat(257) }],
+    ['con un número', { token: 123 }],
+  ])('verificación %s → se rechaza', (_case, input) => {
+    expect(verifyEmailBodySchema.safeParse(input).success).toBe(false);
+  });
+
+  it.each([
+    ['sin newPassword', { token: 'x' }],
+    ['con newPassword de 11 caracteres', { token: 'x', newPassword: 'a'.repeat(11) }],
+    ['con newPassword de 129 caracteres', { token: 'x', newPassword: 'a'.repeat(129) }],
+  ])('restablecimiento %s → se rechaza', (_case, input) => {
+    expect(resetPasswordBodySchema.safeParse(input).success).toBe(false);
   });
 });

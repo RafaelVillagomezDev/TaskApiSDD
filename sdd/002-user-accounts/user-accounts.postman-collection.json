@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "TaskApiSDD — Cuentas de usuario (002)",
-    "description": "Funcionalidad 002 (sdd/002-user-accounts). Implementado por ahora: H1 (token CSRF previo a la sesión y registro) H2 (login, GET /me y logout) H3 (renovación con el refresh token y su margen de gracia) H5 (cambiar el nombre con PATCH /me) H6 (cambiar la contraseña con PATCH /me/password) y H7 (borrar la cuenta con DELETE /me, en la carpeta '4. Borrar la cuenta', que va al final). Ejecuta '1. Flujo' en orden (Run folder) antes de '2. Errores': la primera petición genera un email nuevo en cada ejecución. Las cookies de sesión se guardan en la variable sessionCookie y se envían en la cabecera Cookie, con las cookies automáticas desactivadas en cada petición, porque Newman y Postman no reenvían cookies Secure por http a un host que no sea localhost. La carpeta '5. Mi cuenta' usa tu propia cuenta (variables myEmail y myPassword): sus peticiones funcionan sueltas porque inician sesión solas cuando hace falta. Login y registro envían turnstileToken (spec 005) con el token ficticio de Cloudflare, en la variable turnstileToken: la API tiene que usar la clave secreta de prueba que siempre pasa (TURNSTILE_SECRET=1x0000000000000000000000000000000AA), que no reserva el token y permite repetirlo (RF-33).",
+    "description": "Funcionalidad 002 (sdd/002-user-accounts). Implementado por ahora: H1 (token CSRF previo a la sesión y registro) H2 (login, GET /me y logout) H3 (renovación con el refresh token y su margen de gracia) H5 (cambiar el nombre con PATCH /me) H6 (cambiar la contraseña con PATCH /me/password) y H7 (borrar la cuenta con DELETE /me, en la carpeta '4. Borrar la cuenta', que va al final). Ejecuta '1. Flujo' en orden (Run folder) antes de '2. Errores': la primera petición genera un email nuevo en cada ejecución. Las cookies de sesión se guardan en la variable sessionCookie y se envían en la cabecera Cookie, con las cookies automáticas desactivadas en cada petición, porque Newman y Postman no reenvían cookies Secure por http a un host que no sea localhost. La carpeta '5. Mi cuenta' usa tu propia cuenta (variables myEmail y myPassword): sus peticiones funcionan sueltas porque inician sesión solas cuando hace falta. Login y registro envían turnstileToken (spec 005) con el token ficticio de Cloudflare, en la variable turnstileToken: la API tiene que usar la clave secreta de prueba que siempre pasa (TURNSTILE_SECRET=1x0000000000000000000000000000000AA), que no reserva el token y permite repetirlo (RF-33). Desde la 006, cambiar la contraseña cierra todas las sesiones, también la de la petición (RF-21 de la 006): el paso 14 lo comprueba y el 16 abre la sesión que usan los siguientes.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -680,11 +680,14 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('200 con data null (RF-27)', () => {",
+                  "pm.test('200 con data null y borra las cookies: también se cierra esta sesión (RF-27; RF-21 de la 006)', () => {",
                   "  pm.response.to.have.status(200);",
                   "  const { message, data } = pm.response.json();",
                   "  pm.expect(message).to.equal('Contraseña cambiada con éxito');",
                   "  pm.expect(data).to.equal(null);",
+                  "  const cleared = pm.response.headers.all().filter((header) => header.key.toLowerCase() === 'set-cookie');",
+                  "  pm.expect(cleared).to.have.lengthOf(2);",
+                  "  cleared.forEach((header) => pm.expect(header.value).to.include('Expires=Thu, 01 Jan 1970'));",
                   "});"
                 ]
               }
@@ -771,14 +774,17 @@
           }
         },
         {
-          "name": "14 La sesión desde la que se cambió sigue abierta (H6, RF-27)",
+          "name": "14 La sesión desde la que se cambió también se ha cerrado → INVALID_TOKEN (RF-21 de la 006)",
           "event": [
             {
               "listen": "test",
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('200', () => pm.response.to.have.status(200));"
+                  "pm.test('401 INVALID_TOKEN', () => {",
+                  "  pm.response.to.have.status(401);",
+                  "  pm.expect(pm.response.json().error.code).to.equal('INVALID_TOKEN');",
+                  "});"
                 ]
               }
             }
@@ -867,7 +873,12 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('200 (HU-06)', () => pm.response.to.have.status(200));"
+                  "pm.test('200 (HU-06)', () => pm.response.to.have.status(200));",
+                  "",
+                  "// Sesión nueva para los pasos siguientes: cambiar la contraseña cerró la anterior (RF-21 de la 006)",
+                  "pm.collectionVariables.set('sessionCsrfToken', pm.response.json().data.csrfToken);",
+                  "const setCookies = pm.response.headers.all().filter((header) => header.key.toLowerCase() === 'set-cookie');",
+                  "pm.collectionVariables.set('sessionCookie', setCookies.map((header) => header.value.split(';')[0]).join('; '));"
                 ]
               }
             }
@@ -967,7 +978,7 @@
           }
         },
         {
-          "name": "18 Cerrar sesión con el mismo token CSRF tras renovar (H2, H3)",
+          "name": "18 Cerrar sesión (H2)",
           "event": [
             {
               "listen": "test",

@@ -123,8 +123,9 @@ export class PrismaSessionRepository implements SessionRepository {
     await this.prisma.session.deleteMany({ where: { id: sessionId } });
   }
 
-  async deleteAllExcept(userId: string, keepSessionId: string): Promise<void> {
-    await this.prisma.session.deleteMany({ where: { userId, id: { not: keepSessionId } } });
+  // Sus refresh tokens caen en cascada (RF-17 y RF-21 de la 006)
+  async deleteAll(userId: string): Promise<void> {
+    await this.prisma.session.deleteMany({ where: { userId } });
   }
 
   async deleteExpired(now: Date): Promise<void> {

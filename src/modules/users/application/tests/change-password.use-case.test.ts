@@ -29,8 +29,8 @@ describe('ChangePasswordUseCase', () => {
       schedule: Session.schedule(clock.now()),
       now: clock.now(),
     });
-  const change = (sessionId: string, currentPassword: string, newPassword = NEW_PASSWORD) =>
-    useCase.execute({ userId, sessionId, currentPassword, newPassword });
+  const change = (currentPassword: string, newPassword = NEW_PASSWORD) =>
+    useCase.execute({ userId, currentPassword, newPassword });
 
   beforeEach(async () => {
     clock = new FakeClock('2026-10-28T10:00:00Z');
@@ -47,37 +47,37 @@ describe('ChangePasswordUseCase', () => {
     userId = (await users.create({ email: 'ana@example.com', name: null, passwordHash: await hasher.hash(PASSWORD) })).id;
   });
 
-  it('guarda la huella de la nueva, cierra las demás sesiones de la cuenta y mantiene la actual (RF-27)', async () => {
-    const current = await openSession(userId, 'portatil');
+  it('guarda la huella de la nueva y cierra todas las sesiones de la cuenta, también la actual (RF-21 de la 006)', async () => {
+    await openSession(userId, 'portatil');
     await openSession(userId, 'movil');
     const other = await openSession('otra-cuenta', 'bea');
-    await change(current.id, PASSWORD);
+    await change(PASSWORD);
     expect((await users.findById(userId))?.passwordHash).toBe(await hasher.hash(NEW_PASSWORD));
-    expect(sessions.sessionIdsOf(userId)).toEqual([current.id]);
+    expect(sessions.sessionIdsOf(userId)).toEqual([]);
     expect(sessions.sessionIdsOf('otra-cuenta')).toEqual([other.id]);
   });
 
-  it('la nueva puede coincidir con la actual y aun así cierra las demás sesiones (RF-27)', async () => {
-    const current = await openSession(userId, 'portatil');
+  it('la nueva puede coincidir con la actual y aun así cierra todas las sesiones (RF-27 de la 002, RF-21 de la 006)', async () => {
+    await openSession(userId, 'portatil');
     await openSession(userId, 'movil');
-    await change(current.id, PASSWORD, PASSWORD);
-    expect(sessions.sessionIdsOf(userId)).toEqual([current.id]);
+    await change(PASSWORD, PASSWORD);
+    expect(sessions.sessionIdsOf(userId)).toEqual([]);
   });
 
   it('con la contraseña actual errónea → WRONG_PASSWORD sin cambiar nada (RF-28)', async () => {
-    const current = await openSession(userId, 'portatil');
+    await openSession(userId, 'portatil');
     await openSession(userId, 'movil');
-    await expect(change(current.id, 'contraseña equivocada')).rejects.toMatchObject({ code: 'WRONG_PASSWORD' });
+    await expect(change('contraseña equivocada')).rejects.toMatchObject({ code: 'WRONG_PASSWORD' });
     expect((await users.findById(userId))?.passwordHash).toBe(await hasher.hash(PASSWORD));
     expect(sessions.sessionIdsOf(userId)).toHaveLength(2);
   });
 
   it('con la cuenta bloqueada → TOO_MANY_ATTEMPTS aunque la actual sea correcta (RF-09)', async () => {
-    const current = await openSession(userId, 'portatil');
+    await openSession(userId, 'portatil');
     for (let attempt = 0; attempt < MAX_FAILED_ATTEMPTS; attempt++) {
-      await change(current.id, 'contraseña equivocada').catch(() => undefined);
+      await expect(change('contraseña equivocada')).rejects.toMatchObject({ code: 'WRONG_PASSWORD' });
     }
-    await expect(change(current.id, PASSWORD)).rejects.toMatchObject({ code: 'TOO_MANY_ATTEMPTS' });
+    await expect(change(PASSWORD)).rejects.toMatchObject({ code: 'TOO_MANY_ATTEMPTS' });
     expect((await users.findById(userId))?.passwordHash).toBe(await hasher.hash(PASSWORD));
   });
 });

@@ -1,6 +1,7 @@
 import type { Clock } from '../../../shared/domain/clock.port.js';
 import { AppError } from '../../../shared/domain/app.error.js';
 import type { LoginAttemptRepository } from '../domain/login-attempt.repository.js';
+import { tooManyAttemptsError } from '../domain/login-throttle.value-object.js';
 import type { PasswordHasher } from '../domain/password-hasher.port.js';
 import type { SecretCipher } from '../domain/secret-cipher.port.js';
 import { Session } from '../domain/session.entity.js';
@@ -29,7 +30,8 @@ export interface LoginResult {
 }
 
 // Inicia sesión con bloqueo por fuerza bruta, sin revelar si el email existe (RF-07 a RF-10, RF-16, RF-24). Si llega
-// un token de Turnstile, lo verifica antes que nada (RF-03, RF-12 y RF-13 de la 005; plan de la 005, D-1)
+// un token de Turnstile, lo verifica antes que nada (RF-03, RF-12 y RF-13 de la 005; plan de la 005, D-1). Una cuenta
+// sin verificar no entra y ese intento cuenta como fallo (RF-08 y RF-09 de la 006; plan de la 006, 5.2)
 export class LoginUseCase {
   constructor(
     private readonly users: UserRepository,
@@ -51,12 +53,17 @@ export class LoginUseCase {
     const throttle = await this.loginAttempts.find(input.email);
     // Bloqueado, ni se comprueba la contraseña ni cuenta otro fallo (RF-09)
     if (throttle.isLocked(now)) {
-      throw new AppError('TOO_MANY_ATTEMPTS');
+      throw tooManyAttemptsError(throttle, now);
     }
     const user = await this.verifyCredentials(input);
     if (!user) {
       await this.loginAttempts.save(input.email, throttle.registerFailure(now));
       throw new AppError('INVALID_CREDENTIALS');
+    }
+    // Después de la contraseña: sin ella no se revela que la cuenta existe y está pendiente
+    if (!user.isEmailVerified) {
+      await this.loginAttempts.save(input.email, throttle.registerFailure(now));
+      throw new AppError('EMAIL_NOT_VERIFIED');
     }
     await this.loginAttempts.clear(input.email);
     return this.openSession(user, now);

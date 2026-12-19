@@ -13,6 +13,7 @@ const props = (overrides: Partial<UserProps> = {}): UserProps => ({
   name: 'Ana',
   passwordHash: '$argon2id$v=19$m=19456,p=1,t=2$sal$hash',
   createdAt: new Date('2026-10-28T09:15:00Z'),
+  emailVerifiedAt: null,
   ...overrides,
 });
 
@@ -45,5 +46,15 @@ describe('User', () => {
     const user = User.restore(props());
     user.changePasswordHash('$argon2id$v=19$m=19456,p=1,t=2$otra$huella');
     expect(user.passwordHash).toBe('$argon2id$v=19$m=19456,p=1,t=2$otra$huella');
+  });
+
+  it('sin fecha de verificación el email no está verificado (RF-01 de la 006)', () => {
+    expect(User.restore(props()).isEmailVerified).toBe(false);
+  });
+
+  it('con fecha de verificación el email está verificado y la conserva (RF-04 de la 006)', () => {
+    const user = User.restore(props({ emailVerifiedAt: new Date('2026-12-19T10:00:00Z') }));
+    expect(user.isEmailVerified).toBe(true);
+    expect(user.emailVerifiedAt).toEqual(new Date('2026-12-19T10:00:00Z'));
   });
 });

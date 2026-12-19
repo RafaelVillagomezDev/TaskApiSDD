@@ -10,6 +10,9 @@ export const errorHandlerMiddleware: ErrorRequestHandler = (error, _req, res, _n
     console.error(error);
   }
   const appError = error instanceof AppError ? error : new AppError('INTERNAL_ERROR');
+  if (appError.retryAfterSeconds !== undefined) {
+    res.setHeader('Retry-After', String(appError.retryAfterSeconds));
+  }
 
   res.status(appError.status).json({
     success: false,

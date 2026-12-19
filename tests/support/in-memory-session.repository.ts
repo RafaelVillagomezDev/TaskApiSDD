@@ -115,9 +115,9 @@ export class InMemorySessionRepository implements SessionRepository {
     }
   }
 
-  async deleteAllExcept(userId: string, keepSessionId: string): Promise<void> {
+  async deleteAll(userId: string): Promise<void> {
     for (const stored of [...this.sessions.values()]) {
-      if (stored.props.userId === userId && stored.props.id !== keepSessionId) await this.delete(stored.props.id);
+      if (stored.props.userId === userId) await this.delete(stored.props.id);
     }
   }
 

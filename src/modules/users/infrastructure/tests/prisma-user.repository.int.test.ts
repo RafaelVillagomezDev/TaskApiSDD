@@ -74,4 +74,19 @@ describe('PrismaUserRepository', () => {
       }),
     ).rejects.toMatchObject({ code: 'P2003' });
   });
+
+  it('una cuenta nueva nace sin verificar, salvo que llegue la fecha de verificación (RF-01, RF-38 de la 006)', async () => {
+    const pending = await repository.create(newUser());
+    expect(pending.isEmailVerified).toBe(false);
+    const verifiedAt = new Date('2026-12-19T10:00:00Z');
+    const verified = await repository.create({ ...newUser(), emailVerifiedAt: verifiedAt });
+    expect((await repository.findById(verified.id))?.emailVerifiedAt).toEqual(verifiedAt);
+  });
+
+  it('markEmailVerified escribe la fecha y no sobrescribe la primera (D-9 de la 006)', async () => {
+    const user = await repository.create(newUser());
+    await repository.markEmailVerified(user.id, new Date('2026-12-19T10:00:00Z'));
+    await repository.markEmailVerified(user.id, new Date('2026-12-19T11:00:00Z'));
+    expect((await repository.findById(user.id))?.emailVerifiedAt).toEqual(new Date('2026-12-19T10:00:00Z'));
+  });
 });

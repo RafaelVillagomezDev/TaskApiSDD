@@ -14,6 +14,8 @@ import { turnstileTokenFor } from '../../../../../tests/support/fake-turnstile-v
 import { createApp } from '../../../../app.factory.js';
 import type { SiteverifyOutcome } from '../../domain/turnstile-verifier.port.js';
 
+const jest = import.meta.jest;
+
 interface Envelope {
   success: boolean;
   status: number;
@@ -712,6 +714,10 @@ describe('rutas de /auth', () => {
       ['/auth/login', 'POST'],
       ['/auth/logout', 'POST'],
       ['/auth/refresh', 'POST'],
+      ['/auth/verify-email', 'POST'],
+      ['/auth/resend-verification', 'POST'],
+      ['/auth/forgot-password', 'POST'],
+      ['/auth/reset-password', 'POST'],
     ])('OPTIONS %s desde el frontend pidiendo %s → 200', async (path, method) => {
       const { response, status } = await call(path, {
         method: 'OPTIONS',
@@ -720,6 +726,335 @@ describe('rutas de /auth', () => {
       expect(status).toBe(200);
       expect(response.headers.get('access-control-allow-origin')).toBe(FRONTEND_ORIGIN);
       expect(response.headers.get('access-control-allow-credentials')).toBe('true');
+    });
+  });
+
+  describe('verificación del email (HU-01 de la 006)', () => {
+    const EMAIL = 'ana@example.com';
+    const verifyEmail = (body: unknown, token?: string) =>
+      call('/auth/verify-email', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...(token ? { 'X-CSRF-Token': token } : {}) },
+        body: JSON.stringify(body),
+      });
+    const lastVerificationToken = () => container.accountEmailSender.lastTokenFor(EMAIL, 'verify_email');
+
+    beforeEach(() => restartWith({ email: { autoVerify: false } }));
+
+    it('POST /auth/register envía el email de verificación y responde 201 con el mensaje de la 002 (RF-01, RF-03)', async () => {
+      const { status, body } = await register({ email: EMAIL, password: PASSWORD, name: 'Ana' }, await csrfToken());
+      expect(status).toBe(201);
+      expect(body.message).toBe('Cuenta creada con éxito');
+      expect(container.accountEmailSender.sent).toEqual([
+        { kind: 'verify_email', to: EMAIL, name: 'Ana', token: expect.any(String) },
+      ]);
+    });
+
+    it('si el email no sale, la cuenta se crea igualmente y el 201 lo avisa (RF-07)', async () => {
+      const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+      container.accountEmailSender.failNext();
+      const { status, body } = await register({ email: EMAIL, password: PASSWORD, name: 'Ana' }, await csrfToken());
+      expect(status).toBe(201);
+      expect(body.message).toBe(
+        'Cuenta creada, pero no hemos podido enviarte el email de verificación: pide otro enlace',
+      );
+      expect(body.data.email).toBe(EMAIL);
+      warn.mockRestore();
+    });
+
+    it('POST /auth/verify-email con el token del email → 200 sin cookies; reutilizado → 400 INVALID_EMAIL_TOKEN (RF-04, RF-05)', async () => {
+      const token = await registered(EMAIL);
+      const first = await verifyEmail({ token: lastVerificationToken() }, token);
+      expect(first.status).toBe(200);
+      expect(first.body).toEqual({
+        success: true,
+        status: 200,
+        message: 'Email verificado: ya puedes iniciar sesión',
+        data: null,
+      });
+      expect(first.response.headers.getSetCookie()).toEqual([]);
+
+      const again = await verifyEmail({ token: lastVerificationToken() }, token);
+      expect(again.status).toBe(400);
+      expect(again.body.error).toEqual({
+        code: 'INVALID_EMAIL_TOKEN',
+        message: 'El enlace no es válido o ha caducado: pide uno nuevo.',
+      });
+    });
+
+    it.each([
+      ['vacío', { token: '' }],
+      ['de 257 caracteres', { token: 'a'.repeat(257) }],
+      ['sin token', {}],
+    ])('token %s → 400 VALIDATION_ERROR (RF-28)', async (_case, body) => {
+      const { status, body: response } = await verifyEmail(body, await csrfToken());
+      expect(status).toBe(400);
+      expect(response.error?.code).toBe('VALIDATION_ERROR');
+    });
+
+    it('sin X-CSRF-Token → 403 INVALID_CSRF_TOKEN y el token sigue valiendo (RF-04)', async () => {
+      const token = await registered(EMAIL);
+      const { status, body } = await verifyEmail({ token: lastVerificationToken() });
+      expect(status).toBe(403);
+      expect(body.error?.code).toBe('INVALID_CSRF_TOKEN');
+      expect((await verifyEmail({ token: lastVerificationToken() }, token)).status).toBe(200);
+    });
+
+    it('POST /auth/login sin verificar y con la contraseña correcta → 403 EMAIL_NOT_VERIFIED sin cookies (RF-08)', async () => {
+      const token = await registered(EMAIL);
+      const { response, status, body } = await login({ email: EMAIL, password: PASSWORD }, token);
+      expect(status).toBe(403);
+      expect(body.error).toEqual({
+        code: 'EMAIL_NOT_VERIFIED',
+        message: 'Tienes que verificar tu email antes de iniciar sesión: revisa tu correo o pide otro enlace.',
+      });
+      expect(response.headers.getSetCookie()).toEqual([]);
+    });
+
+    it('bloqueado → 429 con Retry-After y los minutos que faltan en el mensaje (RF-09, RF-36, RF-37)', async () => {
+      const token = await registered(EMAIL);
+      for (let attempt = 0; attempt < 5; attempt++) {
+        expect((await login({ email: EMAIL, password: PASSWORD }, token)).status).toBe(403);
+      }
+      container.clock.advance(60_000);
+      const { response, status, body } = await login({ email: EMAIL, password: PASSWORD }, token);
+      expect(status).toBe(429);
+      expect(response.headers.get('retry-after')).toBe(String(14 * 60));
+      expect(body.error).toEqual({
+        code: 'TOO_MANY_ATTEMPTS',
+        message: 'Demasiados intentos fallidos: podrás volver a intentarlo en 14 minutos.',
+      });
+    });
+
+    it('flujo completo: registro → login 403 → verificar → login 200 (HU-01)', async () => {
+      const token = await registered(EMAIL);
+      expect((await login({ email: EMAIL, password: PASSWORD }, token)).status).toBe(403);
+      expect((await verifyEmail({ token: lastVerificationToken() }, token)).status).toBe(200);
+      const { status, body } = await login({ email: EMAIL, password: PASSWORD }, token);
+      expect(status).toBe(200);
+      expect(body.data.user.email).toBe(EMAIL);
+    });
+  });
+
+  // Envía un cuerpo JSON a una ruta de /auth con el token previo, si lo hay
+  const postJson = (path: string, body: unknown, token?: string) =>
+    call(path, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...(token ? { 'X-CSRF-Token': token } : {}) },
+      body: JSON.stringify(body),
+    });
+
+  // Reenvío y recuperación comparten validación, Turnstile y precedencia (RF-11, RF-15, RF-29 de la 006)
+  describe.each([
+    ['/auth/resend-verification', 'resend_verification'],
+    ['/auth/forgot-password', 'forgot_password'],
+  ] as const)('%s: validación, Turnstile y precedencia (spec 006)', (path, action) => {
+    const request = (body: unknown, token?: string) =>
+      postJson(path, { turnstileToken: turnstileTokenFor(action), ...(body as object) }, token);
+
+    it('email mal formado → 400 VALIDATION_ERROR', async () => {
+      const { status, body } = await request({ email: 'no-es-un-email' }, await csrfToken());
+      expect(status).toBe(400);
+      expect(body.error?.code).toBe('VALIDATION_ERROR');
+    });
+
+    it('sin turnstileToken en el modo obligatorio → 400 VALIDATION_ERROR', async () => {
+      const { status, body } = await postJson(path, { email: 'ana@example.com' }, await csrfToken());
+      expect(status).toBe(400);
+      expect(body.error?.code).toBe('VALIDATION_ERROR');
+    });
+
+    it(`token de Turnstile rechazado o de otra acción → 403 TURNSTILE_FAILED y no se envía nada`, async () => {
+      await registered();
+      container.accountEmailSender.sent.length = 0;
+      container.turnstileVerifier.rejectNext();
+      const rejected = await request({ email: 'ana@example.com' }, await csrfToken());
+      expect(rejected.status).toBe(403);
+      expect(rejected.body.error?.code).toBe('TURNSTILE_FAILED');
+      const other = await postJson(
+        path,
+        { email: 'ana@example.com', turnstileToken: turnstileTokenFor('login') },
+        await csrfToken(),
+      );
+      expect(other.body.error?.code).toBe('TURNSTILE_FAILED');
+      expect(container.accountEmailSender.sent).toHaveLength(0);
+    });
+
+    it('sin X-CSRF-Token y email mal formado → 403 INVALID_CSRF_TOKEN, sin consultar a Cloudflare (precedencia)', async () => {
+      const { status, body } = await request({ email: 'no-es-un-email' });
+      expect(status).toBe(403);
+      expect(body.error?.code).toBe('INVALID_CSRF_TOKEN');
+      expect(container.turnstileVerifier.requests).toHaveLength(0);
+    });
+
+    it('email mal formado y token rechazado → VALIDATION_ERROR, sin consultar a Cloudflare (precedencia)', async () => {
+      container.turnstileVerifier.rejectNext();
+      const { body } = await request({ email: 'no-es-un-email' }, await csrfToken());
+      expect(body.error?.code).toBe('VALIDATION_ERROR');
+      expect(container.turnstileVerifier.requests).toHaveLength(0);
+    });
+  });
+
+  describe('POST /auth/resend-verification (HU-02 de la 006)', () => {
+    const PENDING = 'pendiente@example.com';
+    const VERIFIED = 'verificada@example.com';
+    const resend = async (email: string) => {
+      const { response, status, body } = await postJson(
+        '/auth/resend-verification',
+        { email, turnstileToken: turnstileTokenFor('resend_verification') },
+        await csrfToken(),
+      );
+      return { status, text: JSON.stringify(body), cookies: response.headers.getSetCookie() };
+    };
+
+    beforeEach(async () => {
+      await restartWith({ email: { autoVerify: false } });
+      await registered(PENDING);
+      await registered(VERIFIED);
+      const token = container.accountEmailSender.lastTokenFor(VERIFIED, 'verify_email');
+      expect((await postJson('/auth/verify-email', { token }, await csrfToken())).status).toBe(200);
+      container.clock.advance(60_000);
+    });
+
+    it('cuenta sin verificar → 200, llega un enlace nuevo y el anterior deja de valer (RF-10, RF-24)', async () => {
+      const previous = container.accountEmailSender.lastTokenFor(PENDING, 'verify_email');
+      const { status, text } = await resend(PENDING);
+      expect(status).toBe(200);
+      expect(JSON.parse(text)).toEqual({
+        success: true,
+        status: 200,
+        message: 'Si el email pertenece a una cuenta pendiente de verificar, recibirás un enlace en unos minutos',
+        data: null,
+      });
+      const current = container.accountEmailSender.lastTokenFor(PENDING, 'verify_email');
+      expect(current).not.toBe(previous);
+      expect((await postJson('/auth/verify-email', { token: previous }, await csrfToken())).status).toBe(400);
+      expect((await postJson('/auth/verify-email', { token: current }, await csrfToken())).status).toBe(200);
+    });
+
+    it('sin verificar, verificada, inexistente, limitada y con el emisor fallando → la misma respuesta (RF-11, CE-03)', async () => {
+      const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+      const pending = await resend(PENDING);
+      const limited = await resend(PENDING);
+      const verified = await resend(VERIFIED);
+      const unknown = await resend('nadie@example.com');
+      container.clock.advance(60_000);
+      container.accountEmailSender.failNext();
+      const failed = await resend(PENDING);
+      for (const other of [limited, verified, unknown, failed]) {
+        expect(other).toEqual(pending);
+      }
+      expect(pending.cookies).toEqual([]);
+      warn.mockRestore();
+    });
+  });
+
+  describe('POST /auth/forgot-password y POST /auth/reset-password (HU-03 de la 006)', () => {
+    const EMAIL = 'ana@example.com';
+    const NEW_PASSWORD = 'otra contraseña muy larga';
+    const forgot = async (email: string) => {
+      const { status, body } = await postJson(
+        '/auth/forgot-password',
+        { email, turnstileToken: turnstileTokenFor('forgot_password') },
+        await csrfToken(),
+      );
+      return { status, text: JSON.stringify(body) };
+    };
+    const resetPassword = async (body: unknown) => postJson('/auth/reset-password', body, await csrfToken());
+    const resetToken = () => container.accountEmailSender.lastTokenFor(EMAIL, 'reset_password');
+    const refresh = (headers: Record<string, string>) => call('/auth/refresh', { method: 'POST', headers });
+
+    it('cuenta existente, inexistente, limitada y con el emisor fallando → la misma respuesta (RF-14, RF-15, CE-03)', async () => {
+      const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+      await registered(EMAIL);
+      const existing = await forgot(EMAIL);
+      expect(JSON.parse(existing.text)).toEqual({
+        success: true,
+        status: 200,
+        message: 'Si el email pertenece a una cuenta, recibirás un enlace para restablecer la contraseña en unos minutos',
+        data: null,
+      });
+      const limited = await forgot(EMAIL);
+      const unknown = await forgot('nadie@example.com');
+      container.clock.advance(60_000);
+      container.accountEmailSender.failNext();
+      const failed = await forgot(EMAIL);
+      for (const other of [limited, unknown, failed]) {
+        expect(other).toEqual(existing);
+      }
+      expect(container.accountEmailSender.sent.filter((email) => email.kind === 'reset_password')).toHaveLength(1);
+      warn.mockRestore();
+    });
+
+    it('restablecer cierra las sesiones de los dos dispositivos y solo vale la nueva contraseña (RF-16, RF-17, CE-04)', async () => {
+      const laptop = await signIn(server, EMAIL);
+      const phone = await signIn(server, EMAIL);
+      await forgot(EMAIL);
+      const { response, status, body } = await resetPassword({ token: resetToken(), newPassword: NEW_PASSWORD });
+      expect(status).toBe(200);
+      expect(body).toEqual({
+        success: true,
+        status: 200,
+        message: 'Contraseña restablecida: inicia sesión con la nueva',
+        data: null,
+      });
+      expect(response.headers.getSetCookie()).toEqual([]);
+      for (const session of [laptop, phone]) {
+        expect((await me(session)).body.error?.code).toBe('INVALID_TOKEN');
+        expect((await refresh(session)).body.error?.code).toBe('INVALID_REFRESH_TOKEN');
+      }
+      const token = await csrfToken();
+      expect((await login({ email: EMAIL, password: PASSWORD }, token)).body.error?.code).toBe('INVALID_CREDENTIALS');
+      expect((await login({ email: EMAIL, password: NEW_PASSWORD }, token)).status).toBe(200);
+    });
+
+    it('un email bloqueado queda desbloqueado (RF-19)', async () => {
+      const token = await registered(EMAIL);
+      for (let attempt = 0; attempt < 5; attempt++) {
+        await login({ email: EMAIL, password: 'contraseña equivocada' }, token);
+      }
+      expect((await login({ email: EMAIL, password: PASSWORD }, token)).status).toBe(429);
+      await forgot(EMAIL);
+      expect((await resetPassword({ token: resetToken(), newPassword: NEW_PASSWORD })).status).toBe(200);
+      expect((await login({ email: EMAIL, password: NEW_PASSWORD }, token)).status).toBe(200);
+    });
+
+    it('el enlace reutilizado → 400 INVALID_EMAIL_TOKEN (RF-20)', async () => {
+      await registered(EMAIL);
+      await forgot(EMAIL);
+      const token = resetToken();
+      expect((await resetPassword({ token, newPassword: NEW_PASSWORD })).status).toBe(200);
+      const { status, body } = await resetPassword({ token, newPassword: 'una tercera contraseña' });
+      expect(status).toBe(400);
+      expect(body.error?.code).toBe('INVALID_EMAIL_TOKEN');
+    });
+
+    it('newPassword de 11 caracteres → 400 VALIDATION_ERROR y el token sigue valiendo (RF-16, RF-28)', async () => {
+      await registered(EMAIL);
+      await forgot(EMAIL);
+      const short = await resetPassword({ token: resetToken(), newPassword: 'a'.repeat(11) });
+      expect(short.status).toBe(400);
+      expect(short.body.error?.code).toBe('VALIDATION_ERROR');
+      expect((await resetPassword({ token: resetToken(), newPassword: NEW_PASSWORD })).status).toBe(200);
+    });
+
+    it('token caducado y contraseña corta → 400 VALIDATION_ERROR (precedencia, RF-29)', async () => {
+      await registered(EMAIL);
+      await forgot(EMAIL);
+      container.clock.advance(10 * 60_000);
+      const { body } = await resetPassword({ token: resetToken(), newPassword: 'corta' });
+      expect(body.error?.code).toBe('VALIDATION_ERROR');
+    });
+
+    it('dos restablecimientos simultáneos con el mismo token → un 200 y un 400 (RF-23, CE-02)', async () => {
+      await registered(EMAIL);
+      await forgot(EMAIL);
+      const token = await csrfToken();
+      const results = await Promise.all([
+        postJson('/auth/reset-password', { token: resetToken(), newPassword: NEW_PASSWORD }, token),
+        postJson('/auth/reset-password', { token: resetToken(), newPassword: 'la otra contraseña larga' }, token),
+      ]);
+      expect(results.map((result) => result.status).sort()).toEqual([200, 400]);
     });
   });
 });

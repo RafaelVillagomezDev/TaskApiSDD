@@ -20,7 +20,8 @@ const CONFIGURATION_ERROR_CODES: ReadonlySet<string> = new Set([
   'invalid-input-secret',
 ]);
 
-export type TurnstileAction = 'login' | 'register';
+// login y register (005); resend_verification y forgot_password (RF-10 de la 006)
+export type TurnstileAction = 'login' | 'register' | 'resend_verification' | 'forgot_password';
 
 // passed: sigue la petición; failed: TURNSTILE_FAILED; unavailable: TURNSTILE_UNAVAILABLE; retry: se puede
 // repetir la consulta una vez (RF-25)
