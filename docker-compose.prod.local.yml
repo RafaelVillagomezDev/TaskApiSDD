@@ -1,0 +1,7 @@
+# Prueba local de producción: se superpone a docker-compose.prod.yml y publica la API en el loopback
+#   docker compose -f docker-compose.prod.yml -f docker-compose.prod.local.yml up --build -d
+# API_HOST_PORT elige el puerto del host (por ejemplo 3001 si desarrollo ocupa el 3000). No se usa en Dokploy
+services:
+  api:
+    ports:
+      - "127.0.0.1:${API_HOST_PORT:-3000}:3000"

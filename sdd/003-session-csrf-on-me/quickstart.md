@@ -87,7 +87,7 @@ export API=http://localhost:$API_HOST_PORT
 - **QS-R.1** Iniciar sesión contra producción con las ayudas de arriba, guardar las cookies (`cp "$JAR" sesion-antigua.txt`) y aplicar la migración, que **cierra todas las sesiones de producción** (RF-04):
   ```bash
   docker compose -f docker-compose.prod.yml run --rm migrate
-  docker compose -f docker-compose.prod.yml up --build -d
+  docker compose -f docker-compose.prod.yml -f docker-compose.prod.local.yml up --build -d
   ```
   → la migración `session_csrf_sealed` aplicada y la API levantada sin errores.
 - **QS-R.2** Con la sesión anterior, `curl -s -b sesion-antigua.txt $API/me` → `401 INVALID_TOKEN`.

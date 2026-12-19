@@ -31,7 +31,8 @@ El código fuente se organiza en módulos de negocio independientes bajo `src/mo
 ├── docker-compose.debug.yml      # Se superpone a docker-compose.dev.yml: la API con el inspector de Node en 127.0.0.1:9229
 ├── .vscode/launch.json           # Configuración «Depurar API (Docker)»: VS Code se conecta al inspector (remoteRoot /app)
 ├── docs/                         # Guías de apoyo para personas (flujo-tareas.md: recorrido de GET /tasks/:id y POST /tasks)
-├── docker-compose.prod.yml       # Proyecto taskapisdd-prod: api (Dockerfile.prod) + PostgreSQL con .env.prod (local) o .env (Dokploy) y el servicio migrate, que aplica las migraciones antes de la API
+├── docker-compose.prod.yml       # Proyecto taskapisdd-prod: api (Dockerfile.prod, sin puertos en el host) + PostgreSQL con .env.prod (local) o .env (Dokploy) y el servicio migrate, que aplica las migraciones antes de la API
+├── docker-compose.prod.local.yml # Se superpone a docker-compose.prod.yml para probar en local: publica la API en 127.0.0.1:${API_HOST_PORT}
 ├── .env.dev                      # Variables de desarrollo (no versionado), cargado por docker-compose.dev.yml
 ├── .env.prod                     # Variables de producción (no versionado), cargado por docker-compose.prod.yml
 ├── prisma/                       # schema.prisma y migraciones
@@ -117,15 +118,15 @@ docker compose -f docker-compose.sonar.yml down                         # Parar 
 > El hook `.githooks/pre-push` hace los dos últimos pasos en cada `git push` y rechaza el push si el quality gate no pasa (y entonces muestra el detalle con `scripts/sonar-issues.sh`), si SonarQube o `api` no están levantados, si hay cambios de código sin commitear o si lo que se sube no es la rama actual (el análisis se hace sobre el árbol de trabajo).
 
 ### Producción (`Dockerfile.prod`)
-Proyecto de Compose propio (`taskapisdd-prod`): convive con desarrollo sin sustituir sus contenedores. En cada `up`, el servicio `migrate` aplica las migraciones pendientes y la API solo arranca si termina bien. Las variables se leen de `.env.prod` (local) o de `.env` (el que escribe Dokploy). `PORT=3000`; la API se publica solo en `127.0.0.1`, en el puerto `API_HOST_PORT` (por ejemplo `3001` si desarrollo ocupa el 3000): desde fuera se entra por el proxy con HTTPS.
+Proyecto de Compose propio (`taskapisdd-prod`): convive con desarrollo sin sustituir sus contenedores. En cada `up`, el servicio `migrate` aplica las migraciones pendientes y la API solo arranca si termina bien. Las variables se leen de `.env.prod` (local) o de `.env` (el que escribe Dokploy). `PORT=3000`. `docker-compose.prod.yml` no publica la API en el host (`expose`): en Dokploy, Traefik llega a ella por la red de Docker. Para probar en local, `docker-compose.prod.local.yml` la publica solo en `127.0.0.1`, en el puerto `API_HOST_PORT` (por ejemplo `3001` si desarrollo ocupa el 3000).
 ```bash
-docker compose -f docker-compose.prod.yml up --build -d           # Construir, aplicar migraciones (servicio migrate) y levantar la API
+docker compose -f docker-compose.prod.yml -f docker-compose.prod.local.yml up --build -d  # Local: construir, aplicar migraciones (servicio migrate) y levantar la API en 127.0.0.1:${API_HOST_PORT}
 docker compose -f docker-compose.prod.yml run --rm migrate        # Aplicar solo las migraciones (CLI de prisma de la etapa de build)
 docker compose -f docker-compose.prod.yml down                    # Parar los contenedores
 docker build -f Dockerfile.prod -t taskapisdd:latest .            # Construir solo la imagen de producción
 ```
 
-> **Despliegue en `https://apikompitu.yandrydev.cloud` (Dokploy):** servicio de tipo Compose en el proyecto `kompitu` de Dokploy, con este repositorio y `docker-compose.prod.yml` como fichero. Las variables van en su pestaña *Environment* (Dokploy las guarda en `.env`, nunca en el repositorio), con `API_HOST_PORT` en un puerto libre del VPS (el 3000 lo ocupa Dokploy) y el host de `DATABASE_URL` en `db`. El dominio se añade en *Domains* sobre el servicio `api`, puerto `3000` y HTTPS con Let's Encrypt: Dokploy pone las etiquetas de Traefik y la red `dokploy-network`. Se activa la opción *Isolated Deployments* del servicio para que el `db` de este proyecto no choque con otro de la red compartida.
+> **Despliegue en `https://apikompitu.yandrydev.cloud` (Dokploy):** servicio de tipo Compose en el proyecto `kompitu` de Dokploy, con este repositorio y `docker-compose.prod.yml` como fichero. Las variables van en su pestaña *Environment* (Dokploy las guarda en `.env`, nunca en el repositorio), con el host de `DATABASE_URL` en `db`; `API_HOST_PORT` no hace falta, porque no se publica ningún puerto en el VPS. El dominio se añade en *Domains* sobre el servicio `api`, puerto `3000` y HTTPS con Let's Encrypt: Dokploy pone las etiquetas de Traefik y la red `dokploy-network`. Se activa la opción *Isolated Deployments* del servicio para que el `db` de este proyecto no choque con otro de la red compartida.
 
 ### Base de datos (Prisma)
 ```bash

@@ -311,7 +311,7 @@ export JAR=$(mktemp)
   → `All migrations have been successfully applied.` **La migración de la 002 vacía las tareas, avisos y zonas que hubiera en la base de datos de producción** (RF-33).
 - **QS-R.2** Construir la imagen y levantar la API:
   ```bash
-  docker compose -f docker-compose.prod.yml up --build -d
+  docker compose -f docker-compose.prod.yml -f docker-compose.prod.local.yml up --build -d
   docker compose -f docker-compose.prod.yml logs api | tail -3
   ```
   → `SERVER_STARTED`, `ALERT_PASS_COMPLETED` y `AUTH_CLEANUP_COMPLETED`, sin errores de configuración (si falta `SESSION_ENCRYPTION_KEY` o `CORS_ORIGIN`, la API no arranca y el log dice cuál).

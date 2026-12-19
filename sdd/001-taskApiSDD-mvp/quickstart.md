@@ -345,7 +345,7 @@ export API=http://localhost:$API_HOST_PORT      # las peticiones de `api` van a 
   → `All migrations have been successfully applied.` Se hace antes de levantar la API: si no, su primera pasada del planificador falla (`ALERT_PASS_FAILED`, tablas inexistentes) y se repite a los 60 s.
 - **QS-R.2** Construir la imagen y levantar la API:
   ```bash
-  docker compose -f docker-compose.prod.yml up --build -d
+  docker compose -f docker-compose.prod.yml -f docker-compose.prod.local.yml up --build -d
   docker compose -f docker-compose.prod.yml logs api | tail -2
   ```
   → `{"event":"SERVER_STARTED","port":3000}` y `{"event":"ALERT_PASS_COMPLETED",...}`. La imagen corre con `NODE_ENV=production`, `TZ=UTC` y el usuario `node`, solo con las dependencias de producción.

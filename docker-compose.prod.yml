@@ -18,10 +18,10 @@ services:
       target: runtime
     image: taskapisdd:latest
     env_file: *env-files
-    ports:
-      # PORT debe ser 3000. Solo en el loopback: desde fuera se entra por el proxy con HTTPS (Traefik en Dokploy).
-      # API_HOST_PORT elige el puerto del host (en el VPS, el 3000 lo ocupa Dokploy)
-      - "127.0.0.1:${API_HOST_PORT:-3000}:3000"
+    # PORT debe ser 3000. Sin publicar en el host: en Dokploy, Traefik llega por la red de Docker (y el 3000 del VPS
+    # lo ocupa Dokploy). Para probar en local, docker-compose.prod.local.yml la publica en el loopback
+    expose:
+      - "3000"
     depends_on:
       db:
         condition: service_healthy
