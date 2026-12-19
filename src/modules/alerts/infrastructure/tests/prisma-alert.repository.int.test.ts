@@ -26,6 +26,9 @@ const snapshot = (title: string, date = '2026-10-24'): AlertTask => ({
   title,
   date: day(date),
 });
+// Solo las filas de las cuentas de este fichero: otros ficheros de integración escriben en las mismas tablas en paralelo
+const countAlerts = (userIds = [user1]) => prisma.alert.count({ where: { userId: { in: userIds } } });
+const countChecks = (userIds = [user1]) => prisma.alertPeriodCheck.count({ where: { userId: { in: userIds } } });
 
 describe('PrismaAlertRepository', () => {
   // Solo sus tablas: los ficheros de integración se ejecutan en paralelo
@@ -61,14 +64,14 @@ describe('PrismaAlertRepository', () => {
 
     expect(await repository.claimPeriod(daily('2026-10-24'), collect)).toBeNull();
     expect(collect).not.toHaveBeenCalled();
-    expect(await prisma.alert.count()).toBe(1);
+    expect(await countAlerts()).toBe(1);
   });
 
   it('un periodo sin tareas queda evaluado sin aviso y no se reevalúa (RF-27)', async () => {
     expect(await repository.claimPeriod(daily('2026-10-24'), async () => [])).toBeNull();
     expect(await repository.claimPeriod(daily('2026-10-24'), async () => [snapshot('Tarde')])).toBeNull();
-    expect(await prisma.alert.count()).toBe(0);
-    expect(await prisma.alertPeriodCheck.count()).toBe(1);
+    expect(await countAlerts()).toBe(0);
+    expect(await countChecks()).toBe(1);
   });
 
   it('el mismo periodo de otro tipo o de otro usuario se evalúa por separado (RF-28)', async () => {
@@ -78,7 +81,7 @@ describe('PrismaAlertRepository', () => {
       { userId: user1, type: 'monthly', periodStart: day('2026-10-01'), periodEnd: day('2026-10-31') },
       async () => [snapshot('Mensual')],
     );
-    expect(await prisma.alert.count()).toBe(3);
+    expect(await countAlerts([user1, user2])).toBe(3);
   });
 
   it('dos claimPeriod concurrentes del mismo periodo: solo uno registra el aviso (RF-28)', async () => {
@@ -88,7 +91,7 @@ describe('PrismaAlertRepository', () => {
       ),
     );
     expect(results.filter((alert) => alert !== null)).toHaveLength(1);
-    expect(await prisma.alert.count()).toBe(1);
+    expect(await countAlerts()).toBe(1);
   });
 
   it('si falla el registro del aviso, el periodo no queda marcado como evaluado (transacción)', async () => {
@@ -97,7 +100,7 @@ describe('PrismaAlertRepository', () => {
         throw new Error('fallo al leer las tareas');
       }),
     ).rejects.toThrow('fallo al leer las tareas');
-    expect(await prisma.alertPeriodCheck.count()).toBe(0);
+    expect(await countChecks()).toBe(0);
     expect(await repository.claimPeriod(daily('2026-10-24'), async () => [snapshot('Reintento')])).not.toBeNull();
   });
 
