@@ -104,21 +104,6 @@ describe('PrismaSessionRepository', () => {
     expect(await repository.withRefreshTokenLocked(hash('9'), async (record) => record)).toBeNull();
   });
 
-  it('deleteAllExcept cierra las demás sesiones de la cuenta y no toca las de otras (RF-27)', async () => {
-    const keep = await open('1', '2');
-    await open('3', '4');
-    const otherUser = await createTestUser(prisma);
-    await open('5', '6', otherUser);
-
-    await repository.deleteAllExcept(userId, keep.id);
-
-    const remaining = await prisma.session.findMany({
-      where: { userId: { in: [userId, otherUser] } },
-      select: { accessTokenHash: true },
-    });
-    expect(remaining.map((session) => session.accessTokenHash).sort()).toEqual([hash('1'), hash('5')]);
-  });
-
   it('limpieza: borra las sesiones caducadas y las copias cifradas de más de 30 s (D-12)', async () => {
     const expired = await open('1', '2');
     await prisma.session.update({ where: { id: expired.id }, data: { refreshExpiresAt: NOW } });
@@ -171,5 +156,21 @@ describe('PrismaSessionRepository', () => {
           VALUES (${userId}::uuid, ${hash('x')}, ${hash('c')}, ${NOW}, ${NOW}, ${NOW})`,
       ).rejects.toThrow();
     });
+  });
+
+  it('deleteAll cierra todas las sesiones de la cuenta y no toca las de otras (RF-17 y RF-21 de la 006)', async () => {
+    await open('1', '2');
+    await open('3', '4');
+    const otherUser = await createTestUser(prisma);
+    await open('5', '6', otherUser);
+
+    await repository.deleteAll(userId);
+
+    const remaining = await prisma.session.findMany({
+      where: { userId: { in: [userId, otherUser] } },
+      select: { accessTokenHash: true },
+    });
+    expect(remaining.map((session) => session.accessTokenHash)).toEqual([hash('5')]);
+    expect(await prisma.refreshToken.count({ where: { tokenHash: { in: [hash('2'), hash('4')] } } })).toBe(0);
   });
 });

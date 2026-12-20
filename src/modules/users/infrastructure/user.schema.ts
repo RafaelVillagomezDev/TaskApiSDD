@@ -6,6 +6,7 @@ import {
   PASSWORD_MAX_LENGTH,
   PASSWORD_MIN_LENGTH,
 } from '../domain/user.entity.js';
+import { EMAIL_TOKEN_MAX_LENGTH } from '../domain/email-token.value-object.js';
 import { TURNSTILE_TOKEN_MAX_LENGTH } from '../domain/turnstile-verdict.value-object.js';
 
 // Email recortado y en minúsculas, con formato válido y hasta 254 caracteres (RF-02, RF-03)
@@ -38,7 +39,7 @@ export interface AuthBodySchemaOptions {
   turnstileRequired: boolean;
 }
 
-// Schemas del registro y del login según el modo de Turnstile, construidos al arrancar (plan de la 005, D-11).
+// Schemas del registro, el login y las peticiones de enlace por email según el modo de Turnstile, construidos al arrancar (plan de la 005, D-11).
 // Siguen siendo z.object: los campos desconocidos se ignoran, como en la 002 (clarificación de la spec 005)
 export function createAuthBodySchemas({ turnstileRequired }: AuthBodySchemaOptions) {
   const turnstileToken = turnstileRequired ? turnstileTokenSchema : turnstileTokenSchema.optional();
@@ -55,10 +56,29 @@ export function createAuthBodySchemas({ turnstileRequired }: AuthBodySchemaOptio
       password: passwordSchema,
       turnstileToken,
     }),
+    // POST /auth/resend-verification y POST /auth/forgot-password (RF-10 y RF-14 de la 006)
+    emailRequestBodySchema: z.object({
+      email: emailSchema,
+      turnstileToken,
+    }),
   };
 }
 
 export type AuthBodySchemas = ReturnType<typeof createAuthBodySchemas>;
+
+// Token del enlace del email tal cual llega del fragmento, de 1 a 256 caracteres (RF-28 de la 006)
+const emailTokenSchema = z.string().min(1).max(EMAIL_TOKEN_MAX_LENGTH);
+
+// POST /auth/verify-email (RF-04 de la 006)
+export const verifyEmailBodySchema = z.object({
+  token: emailTokenSchema,
+});
+
+// POST /auth/reset-password: la nueva contraseña cumple RF-04 de la 002 (RF-16 de la 006)
+export const resetPasswordBodySchema = z.object({
+  token: emailTokenSchema,
+  newPassword: passwordSchema,
+});
 
 // PATCH /me: solo el nombre, obligatorio y que admite null; cualquier otro campo, incluido el email,
 // es VALIDATION_ERROR (RF-05, RF-26)

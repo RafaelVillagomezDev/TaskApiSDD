@@ -32,6 +32,10 @@ function buildTestRouter(): Router {
   router.get('/fail/:code', (req) => {
     throw new AppError(req.params.code as ErrorCode);
   });
+  // Bloqueo con tiempo restante (RF-36 y RF-37 de la 006)
+  router.get('/locked', () => {
+    throw new AppError('TOO_MANY_ATTEMPTS', undefined, 'Quedan 12 minutos.', 702);
+  });
   router.get('/boom', () => {
     throw new Error('detalle interno que no debe salir');
   });
@@ -122,6 +126,9 @@ describe('sobre de error y middlewares transversales (principio VII, RF-46)', ()
     // Cloudflare Turnstile (spec 005, tabla de códigos de error nuevos)
     ['TURNSTILE_FAILED', 403],
     ['TURNSTILE_UNAVAILABLE', 503],
+    // Verificación del email y recuperación de la contraseña (spec 006, tabla de códigos de error nuevos)
+    ['EMAIL_NOT_VERIFIED', 403],
+    ['INVALID_EMAIL_TOKEN', 400],
   ])('%s → %i con el sobre y su mensaje en español (RF-34, RNF-02)', async (code, status) => {
     const response = await server.request(`/fail/${code}`);
     const body = (await response.json()) as { status: number; error: { code: string; message: string; details?: unknown } };
@@ -133,6 +140,22 @@ describe('sobre de error y middlewares transversales (principio VII, RF-46)', ()
 
   it('MISSING_USER ya no existe: X-User-Id desaparece con la sesión (RF-32 de la 002)', () => {
     expect(Object.keys(ERROR_CODES)).not.toContain('MISSING_USER');
+  });
+
+  it('un AppError con retryAfterSeconds añade Retry-After sin cambiar el sobre (RF-37 de la 006, D-7)', async () => {
+    const response = await server.request('/locked');
+    expect(response.status).toBe(429);
+    expect(response.headers.get('retry-after')).toBe('702');
+    expect(await response.json()).toEqual({
+      success: false,
+      status: 429,
+      error: { code: 'TOO_MANY_ATTEMPTS', message: 'Quedan 12 minutos.' },
+    });
+  });
+
+  it('sin retryAfterSeconds no hay cabecera Retry-After', async () => {
+    const response = await server.request('/fail/TOO_MANY_ATTEMPTS');
+    expect(response.headers.get('retry-after')).toBeNull();
   });
 
   it('la precedencia sigue el orden de RF-34 de la 002, ampliado por RF-63 de la 004 y RF-14 de la 005', () => {
@@ -161,6 +184,9 @@ describe('sobre de error y middlewares transversales (principio VII, RF-46)', ()
         'POMODORO_TASK_IN_SESSION',
         'POMODORO_TASK_NOT_IN_SESSION',
         'POMODORO_TASK_COMPLETED',
+        // Errores de negocio de la 006 (RF-29 de la 006)
+        'EMAIL_NOT_VERIFIED',
+        'INVALID_EMAIL_TOKEN',
       ],
       ['DAY_CLOSED', 'DAY_NOT_STARTED'],
     ];

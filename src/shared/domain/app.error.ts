@@ -14,6 +14,8 @@ export class AppError extends Error {
     readonly code: ErrorCode,
     readonly details?: ValidationDetail[],
     message?: string,
+    // Segundos de la cabecera Retry-After, solo en TOO_MANY_ATTEMPTS (RF-37 de la 006; plan de la 006, D-7)
+    readonly retryAfterSeconds?: number,
   ) {
     super(message ?? ERROR_CODES[code].message);
     this.name = 'AppError';

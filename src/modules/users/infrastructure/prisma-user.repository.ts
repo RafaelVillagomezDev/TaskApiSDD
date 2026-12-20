@@ -41,6 +41,11 @@ export class PrismaUserRepository implements UserRepository {
     await this.prisma.user.update({ where: { id }, data: { passwordHash } });
   }
 
+  // Solo la primera verificación deja fecha (D-9 de la 006)
+  async markEmailVerified(id: string, at: Date): Promise<void> {
+    await this.prisma.user.updateMany({ where: { id, emailVerifiedAt: null }, data: { emailVerifiedAt: at } });
+  }
+
   // Las claves foráneas en cascada borran los datos de la cuenta en el mismo DELETE (RF-29, D-9)
   async delete(id: string): Promise<void> {
     await this.prisma.user.deleteMany({ where: { id } });

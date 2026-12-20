@@ -4,15 +4,15 @@ import type { UserRepository } from '../domain/user.repository.js';
 import type { ConfirmPasswordUseCase } from './confirm-password.use-case.js';
 
 export interface ChangePasswordInput {
-  // Usuario y sesión de la petición: la sesión desde la que se cambia sigue abierta
+  // Usuario de la sesión de la petición
   userId: string;
-  sessionId: string;
   currentPassword: string;
   // Ya validada por el schema (RF-04); puede coincidir con la actual
   newPassword: string;
 }
 
-// Cambia la contraseña tras comprobar la actual y cierra todas las demás sesiones de la cuenta (RF-27, RF-28)
+// Cambia la contraseña tras comprobar la actual y cierra todas las sesiones de la cuenta, también la de la petición:
+// hay que volver a iniciar sesión (RF-27 y RF-28 de la 002; RF-21 de la 006)
 export class ChangePasswordUseCase {
   constructor(
     private readonly confirmPassword: ConfirmPasswordUseCase,
@@ -24,7 +24,7 @@ export class ChangePasswordUseCase {
   async execute(input: ChangePasswordInput): Promise<void> {
     const user = await this.confirmPassword.execute(input.userId, input.currentPassword);
     await this.users.updatePasswordHash(user.id, await this.passwordHasher.hash(input.newPassword));
-    // Un token de acceso o un refresh token de las demás sesiones deja de valer al momento (RF-19, RF-14)
-    await this.sessions.deleteAllExcept(user.id, input.sessionId);
+    // Un token de acceso o un refresh token de cualquier sesión deja de valer al momento (RF-19, RF-14)
+    await this.sessions.deleteAll(user.id);
   }
 }

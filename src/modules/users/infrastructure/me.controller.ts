@@ -39,7 +39,9 @@ export class MeController {
   // La sesión desde la que se cambia sigue abierta; las demás se cierran (RF-27)
   changePassword: RequestHandler = async (req, res) => {
     const input = parseOrThrow(changePasswordBodySchema, req.body);
-    await this.changeUserPassword.execute({ ...getSessionContext(res), ...input });
+    await this.changeUserPassword.execute({ userId: getSessionContext(res).userId, ...input });
+    // La sesión de la petición también se ha cerrado (RF-21 de la 006)
+    clearSessionCookies(res);
     sendSuccess(res, 200, 'Contraseña cambiada con éxito', null);
   };
 

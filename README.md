@@ -4,7 +4,7 @@ API REST para **organizar tareas diarias** y medir la **constancia** con una **r
 
 Está construida con **Spec-Driven Development (SDD)**: primero se escribe *qué* debe hacer el sistema (la spec), después *cómo* (el plan), después las *tareas*, y solo al final el código.
 
-> **Estado:** el MVP P1 funciona de principio a fin: crear tareas, consultarlas, completarlas y ver la racha. Las historias P2 y P3 también están hechas: listar todas las tareas con filtros de estado y rango de fechas, consultar una tarea por su id (H4), editar el título y la descripción o borrar tareas (H5), y avisos diarios, semanales y mensuales de tareas pendientes (H6). La fase de robustez también está hecha (precedencia de errores por pares y rendimiento). La imagen de producción está construida y probada en local (`Dockerfile.prod`, `docker-compose.prod.yml`): todas las tareas de la funcionalidad 001 están hechas. **En curso:** funcionalidad 002, cuentas de usuario (registro, login, sesión en cookies con refresh token y protección CSRF), con la spec y el plan aprobados y la fase base, las siete historias (H1 a H7) y casi toda la fase de robustez de `tasks.md` hechas (120 de 121 tareas): ya se puede registrar una cuenta (`GET /auth/csrf`, `POST /auth/register`), iniciar sesión con cookies (`POST /auth/login`), renovarla con el refresh token (`POST /auth/refresh`), consultar la cuenta (`GET /me`), cerrar sesión (`POST /auth/logout`) usar las tareas, la racha y los avisos con esa sesión (`X-User-Id` ya no existe) cambiar el nombre visible (`PATCH /me`) y la contraseña (`PATCH /me/password`, que cierra las demás sesiones), y borrar la cuenta con todos sus datos (`DELETE /me`). Falta solo T121: ejecutar contra producción la guía QS-R (cookies y CORS con `docker-compose.prod.yml`). **Funcionalidad 004, sesiones pomodoro, completa en la rama `004-pomodoro-sessions`** (61 de 61 tareas): temporizador con tareas propias, pausa, tareas en espera, racha y 11 logros, en 11 endpoints nuevos. **Funcionalidad 005, protección frente a bots con Cloudflare Turnstile, en la rama `005-cloudfare_turnstile`** (33 de 34 tareas): `POST /auth/login` y `POST /auth/register` exigen y verifican `turnstileToken` con Cloudflare (`403 TURNSTILE_FAILED`, `503 TURNSTILE_UNAVAILABLE`), cada token vale una sola vez, y `TURNSTILE_ENFORCE=false` permite desplegar API y frontend en cualquier orden; falta QS-R en producción. Ver [Estado del proyecto](#estado-del-proyecto).
+> **Estado:** el MVP P1 funciona de principio a fin: crear tareas, consultarlas, completarlas y ver la racha. Las historias P2 y P3 también están hechas: listar todas las tareas con filtros de estado y rango de fechas, consultar una tarea por su id (H4), editar el título y la descripción o borrar tareas (H5), y avisos diarios, semanales y mensuales de tareas pendientes (H6). La fase de robustez también está hecha (precedencia de errores por pares y rendimiento). La imagen de producción está construida y probada en local (`Dockerfile.prod`, `docker-compose.prod.yml`): todas las tareas de la funcionalidad 001 están hechas. **En curso:** funcionalidad 002, cuentas de usuario (registro, login, sesión en cookies con refresh token y protección CSRF), con la spec y el plan aprobados y la fase base, las siete historias (H1 a H7) y casi toda la fase de robustez de `tasks.md` hechas (120 de 121 tareas): ya se puede registrar una cuenta (`GET /auth/csrf`, `POST /auth/register`), iniciar sesión con cookies (`POST /auth/login`), renovarla con el refresh token (`POST /auth/refresh`), consultar la cuenta (`GET /me`), cerrar sesión (`POST /auth/logout`) usar las tareas, la racha y los avisos con esa sesión (`X-User-Id` ya no existe) cambiar el nombre visible (`PATCH /me`) y la contraseña (`PATCH /me/password`, que desde la 006 cierra todas las sesiones), y borrar la cuenta con todos sus datos (`DELETE /me`). Falta solo T121: ejecutar contra producción la guía QS-R (cookies y CORS con `docker-compose.prod.yml`). **Funcionalidad 004, sesiones pomodoro, completa en la rama `004-pomodoro-sessions`** (61 de 61 tareas): temporizador con tareas propias, pausa, tareas en espera, racha y 11 logros, en 11 endpoints nuevos. **Funcionalidad 005, protección frente a bots con Cloudflare Turnstile, en la rama `005-cloudfare_turnstile`** (33 de 34 tareas): `POST /auth/login` y `POST /auth/register` exigen y verifican `turnstileToken` con Cloudflare (`403 TURNSTILE_FAILED`, `503 TURNSTILE_UNAVAILABLE`), cada token vale una sola vez, y `TURNSTILE_ENFORCE=false` permite desplegar API y frontend en cualquier orden; falta QS-R en producción. **Funcionalidad 006, verificación del email y recuperación de la contraseña por email, en la rama `006-login-reset-send-email`** (46 de 47 tareas): al registrarse llega un enlace con Resend y no se puede iniciar sesión hasta abrirlo (`403 EMAIL_NOT_VERIFIED`); `POST /auth/verify-email`, `/auth/resend-verification`, `/auth/forgot-password` y `/auth/reset-password`, con enlaces de 10 minutos y un solo uso; `TOO_MANY_ATTEMPTS` dice cuánto falta (`Retry-After`, expuesta por CORS al frontend), y `PATCH /me/password` cierra todas las sesiones, también la actual; falta QS-R en producción. Ver [Estado del proyecto](#estado-del-proyecto).
 
 ---
 
@@ -41,6 +41,7 @@ Detalles importantes desde el principio:
 
 - **Cuentas con sesión.** Te registras y entras con email y contraseña; la sesión viaja en cookies `HttpOnly` y cada petición que modifica algo lleva además el token CSRF de la sesión. Cada usuario solo ve sus tareas.
 - **Protección frente a bots (005).** El registro y el login exigen el token del widget de Cloudflare Turnstile que muestra el frontend; la API lo verifica con Cloudflare antes de crear la cuenta o comprobar la contraseña, así un bot no puede crear cuentas en masa, probar contraseñas ni bloquear cuentas ajenas.
+- **Email verificado y contraseña olvidada (006).** Al registrarte llega un enlace a tu email y no puedes iniciar sesión hasta abrirlo. Si olvidas la contraseña, pides un enlace para elegir otra. Los enlaces caducan a los 10 minutos y valen una sola vez. Cambiar o restablecer la contraseña cierra todas tus sesiones, en todos tus dispositivos.
 - **La API trabaja con tu día local.** Cada petición envía la hora y la zona horaria de tu dispositivo. Así, las 00:30 en Madrid ya cuentan como "mañana" aunque en UTC sigan siendo las 22:30 del día anterior.
 - **Los días pasados están cerrados.** Las tareas de ayer se pueden consultar, pero no modificar. Así nadie puede "maquillar" su racha.
 
@@ -99,6 +100,9 @@ cp .env.example .env.dev
 #    TURNSTILE_SECRET=1x0000000000000000000000000000000AA       # (005) clave de prueba de Cloudflare que siempre pasa; la real, solo en .env.prod
 #    TURNSTILE_ALLOWED_HOSTNAMES=example.com,localhost          # (005) hosts del widget; en producción, kompitu.yandrydev.cloud
 #    TURNSTILE_ENFORCE=true                                     # (005) token obligatorio; false = opcional (despliegue, AGENTS.md §3)
+#    RESEND_API_KEY=<clave de Resend de desarrollo>             # (006) envío de los emails; la de producción, solo en .env.prod y Dokploy
+#    EMAIL_FROM=Kompitu <no-reply@mail.yandrydev.cloud>         # (006) remitente; producción no arranca con uno de resend.dev
+#    EMAIL_AUTO_VERIFY=true                                     # (006) cuentas verificadas al registrarse, para Postman y los E2E; producción, false
 #    Cada línea es CLAVE=valor, sin guiones ni espacios delante: si no, Docker Compose no carga el fichero
 
 # 4. Construir y levantar la API y la base de datos
@@ -186,13 +190,17 @@ Si una petición responde `401 TOKEN_EXPIRED` (el token de acceso dura 15 minuto
 | `GET` | `/streak` | Tu racha actual y tu mejor racha |
 | `GET` | `/alerts` | Tus avisos de tareas pendientes, del más reciente al más antiguo y paginados (`page`, `pageSize`) |
 | `GET` | `/auth/csrf` | **(002)** Token CSRF previo a la sesión, válido 30 minutos, para registrarse e iniciar sesión |
-| `POST` | `/auth/register` | **(002)** Crea una cuenta sin abrir sesión. **(005)** El cuerpo lleva `turnstileToken`, el token del widget de Cloudflare Turnstile (1–2048 caracteres); un token rechazado, de otra acción o ya usado → `403 TURNSTILE_FAILED`, sin revelar si el email existe |
-| `POST` | `/auth/login` | **(002)** Abre una sesión: cookies `access_token` (15 min) y `refresh_token` (7 días) y, en el cuerpo, la cuenta y el token CSRF de la sesión. 5 fallos en 15 minutos bloquean el email 15 minutos. **(005)** El cuerpo lleva `turnstileToken`, que se verifica antes que la contraseña: un rechazo no cuenta como fallo; cada intento necesita un token nuevo |
+| `POST` | `/auth/register` | **(002)** Crea una cuenta sin abrir sesión. **(005)** El cuerpo lleva `turnstileToken`, el token del widget de Cloudflare Turnstile (1–2048 caracteres); un token rechazado, de otra acción o ya usado → `403 TURNSTILE_FAILED`, sin revelar si el email existe. **(006)** Envía el enlace de verificación al email de la cuenta; si el envío falla, la cuenta se crea igual y el `201` lo avisa («Cuenta creada, pero no hemos podido enviarte el email de verificación: pide otro enlace») |
+| `POST` | `/auth/login` | **(002)** Abre una sesión: cookies `access_token` (15 min) y `refresh_token` (7 días) y, en el cuerpo, la cuenta y el token CSRF de la sesión. 5 fallos en 15 minutos bloquean el email 15 minutos. **(005)** El cuerpo lleva `turnstileToken`, que se verifica antes que la contraseña: un rechazo no cuenta como fallo; cada intento necesita un token nuevo. **(006)** Una cuenta sin verificar, con la contraseña correcta → `403 EMAIL_NOT_VERIFIED`, que cuenta como fallo para el bloqueo |
 | `POST` | `/auth/refresh` | **(002)** Renueva la sesión: cookies nuevas, el mismo token CSRF. El refresh token anterior devuelve los mismos tokens durante 30 s; después, reutilizarlo cierra la sesión. Caduca a los 7 días sin renovar y a los 30 días del login |
 | `POST` | `/auth/logout` | **(002)** Cierra la sesión de las cookies (también con el token de acceso caducado) y las borra |
 | `GET` | `/me` | **(002, ampliado en la 003)** Tu cuenta y el token CSRF de tu sesión: `data: { user, csrfToken }`, la misma forma que el login, para recuperar el token tras recargar la página. La respuesta lleva `Cache-Control: no-store` |
 | `PATCH` | `/me` | **(002)** Cambia tu nombre visible (`{ "name": "Ana" }`; `null` o vacío lo borra). Cualquier otro campo, incluido el email, responde `VALIDATION_ERROR` |
-| `PATCH` | `/me/password` | **(002)** Cambia tu contraseña (`{ "currentPassword": "…", "newPassword": "…" }`) y cierra todas tus demás sesiones; la actual sigue abierta. Una contraseña actual errónea responde `WRONG_PASSWORD` y cuenta para el bloqueo, como un login fallido |
+| `PATCH` | `/me/password` | **(002)** Cambia tu contraseña (`{ "currentPassword": "…", "newPassword": "…" }`). **(006)** Cierra todas tus sesiones, también la actual, y borra las cookies: hay que volver a iniciar sesión. Una contraseña actual errónea responde `WRONG_PASSWORD` y cuenta para el bloqueo, como un login fallido |
+| `POST` | `/auth/verify-email` | **(006)** Verifica tu email con el token del enlace (`{ "token": "…" }`, 1–256 caracteres) → `200`, sin abrir sesión. Un token inválido, usado, caducado o de otro propósito → `400 INVALID_EMAIL_TOKEN`. Pide el token CSRF previo a la sesión |
+| `POST` | `/auth/resend-verification` | **(006)** Envía otro enlace de verificación (`{ "email", "turnstileToken" }`, acción de Turnstile `resend_verification`). Siempre el mismo `200`, exista o no la cuenta, esté o no verificada |
+| `POST` | `/auth/forgot-password` | **(006)** Envía el enlace para restablecer la contraseña (`{ "email", "turnstileToken" }`, acción `forgot_password`). Siempre el mismo `200`, exista o no la cuenta |
+| `POST` | `/auth/reset-password` | **(006)** Restablece la contraseña con el token del enlace (`{ "token", "newPassword" }`): cierra todas las sesiones, verifica el email y desbloquea el login. Un token no válido → `400 INVALID_EMAIL_TOKEN` |
 | `DELETE` | `/me` | **(002)** Borra tu cuenta para siempre (`{ "password": "…" }`) con tus tareas, avisos, zona y sesiones, y borra las cookies. Una contraseña errónea responde `WRONG_PASSWORD` y la cuenta sigue |
 | `POST` | `/pomodoros` | **(004)** Empieza una sesión pomodoro: `{ "durationMinutes": 25, "newTasks": [{ "title", "description"?, "date" }], "waitingTaskIds": [] }`, todo opcional (1–120 minutos, 25 por defecto; de 0 a 20 tareas, para hoy o días futuros). Responde `201` con la sesión, su fin previsto (`endsAt`), el tiempo restante y sus tareas en orden. Con otra sesión en curso o pausada → `POMODORO_ALREADY_ACTIVE`. Pide `X-Client-Time` y `X-Timezone` |
 | `GET` | `/pomodoros` | **(004)** Tus sesiones pomodoro, activas y terminadas, de la más reciente a la más antigua y paginadas (`page`, `pageSize`) |
@@ -289,7 +297,7 @@ En las listas, `data` es un objeto paginado:
 
 ### Códigos de error
 
-Si una petición tiene **varios** fallos a la vez, la API responde **solo el primero** de esta tabla (RF-34 de la 002, que sustituye a RF-46 de la 001, ampliado por RF-63 de la 004 y RF-14 de la 005):
+Si una petición tiene **varios** fallos a la vez, la API responde **solo el primero** de esta tabla (RF-34 de la 002, que sustituye a RF-46 de la 001, ampliado por RF-63 de la 004, RF-14 de la 005 y RF-29 de la 006):
 
 | Orden | Código | HTTP | Cuándo |
 | :--- | :--- | :--- | :--- |
@@ -305,10 +313,12 @@ Si una petición tiene **varios** fallos a la vez, la API responde **solo el pri
 | 6 | `VALIDATION_ERROR` | 400 | El cuerpo o los parámetros no son válidos (incluido un JSON mal formado, un `turnstileToken` vacío o ausente en modo obligatorio, `date` junto con `from`/`to`, `from` posterior a `to`, o un `PATCH` con un campo distinto de `title`, `description` y `completed`) |
 | 7 | `TURNSTILE_FAILED` | 403 | **(005)** Login o registro con un token de Turnstile que Cloudflare rechaza, de otra acción u otro host, o ya usado: el mismo cuerpo sea cual sea el motivo |
 | 7 | `TURNSTILE_UNAVAILABLE` | 503 | **(005)** Cloudflare no responde en 5 s, ni tras un reintento: no se crea la cuenta ni se abre sesión |
-| 8 | `TOO_MANY_ATTEMPTS` | 429 | 5 fallos de contraseña en 15 minutos: el email queda bloqueado 15 minutos |
+| 8 | `TOO_MANY_ATTEMPTS` | 429 | 5 fallos de contraseña en 15 minutos: el email queda bloqueado 15 minutos. **(006)** El mensaje dice cuánto falta («podrás volver a intentarlo en N minutos») y la cabecera `Retry-After`, los segundos |
 | 8 | `INVALID_CREDENTIALS` | 401 | Login con email o contraseña incorrectos (no dice cuál) |
 | 8 | `WRONG_PASSWORD` | 403 | Contraseña actual incorrecta al cambiarla o al borrar la cuenta |
 | 8 | `EMAIL_ALREADY_REGISTERED` | 409 | El email ya pertenece a una cuenta |
+| 8 | `EMAIL_NOT_VERIFIED` | 403 | **(006)** Login con la contraseña correcta en una cuenta que aún no ha verificado su email; cuenta como intento fallido |
+| 8 | `INVALID_EMAIL_TOKEN` | 400 | **(006)** El enlace del email no existe, ya se usó, caducó (10 minutos), es de otro propósito o lo sustituyó otro más reciente |
 | 8 | `TASK_NOT_FOUND` | 404 | La tarea no existe o es de otro usuario |
 | 9 | `DAY_CLOSED` | 409 | Se intenta crear, modificar o borrar una tarea de un día pasado |
 | 9 | `DAY_NOT_STARTED` | 409 | Se intenta completar una tarea de un día futuro |
@@ -348,6 +358,13 @@ docker run --rm -v "$PWD/sdd/005-turnstile-bot-protection":/etc/newman postman/n
   run turnstile-bot-protection.postman-collection.json --env-var baseUrl=http://host.docker.internal:3000
 ```
 
+**Verificación del email y recuperación de la contraseña (006):** todas las colecciones registran una cuenta e inician sesión con ella, así que la API tiene que crear las cuentas ya verificadas (`EMAIL_AUTO_VERIFY=true`, el valor de desarrollo). `sdd/006-email-verification-password-reset/email-verification-password-reset.postman-collection.json` prueba **"1. Flujo"** (registro y login sin pasar por el email, respuestas idénticas de `resend-verification` y `forgot-password`, enlaces inventados → `INVALID_EMAIL_TOKEN`, y `PATCH /me/password`, que borra las cookies y cierra la sesión), **"2. Errores"** (token vacío o de 257 caracteres, contraseña corta, precedencia de CSRF y de validación) y **"3. CORS"**. No envía ningún email real: la recuperación se pide para un email sin cuenta. Los enlaces de verdad se prueban con la guía `sdd/006-email-verification-password-reset/quickstart.md`. La colección de la 002 se adaptó a la 006: tras cambiar la contraseña, su flujo comprueba que la sesión actual también se cierra y vuelve a iniciar sesión. Desde la terminal:
+
+```bash
+docker run --rm -v "$PWD/sdd/006-email-verification-password-reset":/etc/newman postman/newman:6-alpine \
+  run email-verification-password-reset.postman-collection.json --env-var baseUrl=http://host.docker.internal:3000
+```
+
 ---
 
 ## Reglas de negocio que conviene conocer
@@ -364,6 +381,9 @@ docker run --rm -v "$PWD/sdd/005-turnstile-bot-protection":/etc/newman postman/n
 | **Avisos** | A las **22:00** de tu zona horaria el servidor registra un aviso con tus tareas **pendientes** que aún puedes completar: **diario** (las de hoy), **semanal** el viernes (de viernes a domingo) y **mensual** el primero de los 3 últimos días del mes (esos 3 días). Sin pendientes no hay aviso, y nunca hay dos del mismo tipo y periodo. |
 | **Zona de los avisos** | La API recuerda la `X-Timezone` de tu última petición con cabeceras válidas. Si nunca has hecho una, no recibes avisos. |
 | **Avisos históricos** | Un aviso guarda una **copia** de sus tareas (id, título y fecha): no cambia aunque después completes, edites o borres esas tareas. |
+| **Enlaces por email (006)** | Los de verificación y de recuperación caducan a los **10 minutos**, valen **una sola vez** y cada uno nuevo invalida el anterior del mismo tipo. Como mucho se envía **1 email por minuto** por cuenta y tipo, sin avisar. |
+| **Email sin verificar (006)** | No se puede iniciar sesión hasta abrir el enlace (`EMAIL_NOT_VERIFIED`, que cuenta para el bloqueo). Verificar no desbloquea; restablecer la contraseña sí. |
+| **Cambio de contraseña (006)** | Cambiarla con `PATCH /me/password` o restablecerla con el enlace cierra **todas** las sesiones de la cuenta, en todos los dispositivos. |
 | **Recuperación** | Si el servidor estaba parado a las 22:00, registra el aviso al volver mientras su periodo siga abierto (hasta el fin del día, del domingo o del mes), solo con los días que aún se pueden completar. |
 
 Ejemplo de racha. Hoy es 24; el 22 y el 23 fueron productivos y el 21 no:
@@ -469,6 +489,7 @@ Para añadir un endpoint nuevo: caso de uso en `application/` → método en el 
 | `pomodoros` | Sesiones pomodoro (004): estado (`running`, `paused`, `finished`), fin previsto `ends_at` o tiempo restante si está pausada, y al terminar el día local, el motivo, la concentración y una foto de sus tareas en `JSONB`. `active_user_id` es único y garantiza una sola sesión activa por usuario |
 | `pomodoro_tasks` | Tareas del pomodoro (004), independientes de `tasks`: `pomodoro_id` (vacío = en espera), `position` (orden dentro de la sesión), `completed_at` y `sequence` |
 | `pomodoro_achievements` | Logros del pomodoro conseguidos (004), con su `unlocked_at`; el progreso se calcula al leer |
+| `email_tokens` | Enlaces por email (006): solo la huella del token, el propósito (`verify_email`, `reset_password`), el envío y la caducidad, con una fila por cuenta y propósito. `users.email_verified_at` guarda cuándo se verificó el email |
 
 El esquema está en `prisma/schema.prisma` y **solo cambia mediante migraciones** de `prisma/migrations/` (principio IV). Una migración ya aplicada nunca se edita: se crea una nueva.
 
@@ -522,6 +543,12 @@ TaskApiSDD/
 │   ├── tasks.md               #   34 tareas: base, H1–H3 y robustez, con su estado [x]/[ ]
 │   ├── quickstart.md          #   Pruebas manuales QS-01 a QS-08 con las claves de prueba de Cloudflare, y QS-R
 │   └── turnstile-bot-protection.postman-collection.json
+├── sdd/006-email-verification-password-reset/ # Funcionalidad 006: verificación del email y recuperación de la contraseña (completa salvo QS-R)
+│   ├── spec.md                #   Enlaces por email con Resend (10 min, un solo uso), login solo con email verificado, cambio de contraseña que cierra todas las sesiones
+│   ├── plan.md                #   Tabla email_tokens (una fila por cuenta y propósito), fetch nativo a Resend, plantilla HTML de Kompitu, 3 variables de entorno
+│   ├── tasks.md               #   46 tareas: base, H1–H4 y robustez, con su estado [x]/[ ]
+│   ├── quickstart.md          #   Pruebas manuales QS-01 a QS-06 con emails reales (API temporal con EMAIL_AUTO_VERIFY=false), y QS-R
+│   └── email-verification-password-reset.postman-collection.json
 ├── prisma/
 │   ├── schema.prisma          # Modelo de datos
 │   └── migrations/            # Migraciones versionadas (nunca se editan)
@@ -800,6 +827,28 @@ Abre `graphify-out/graph.html` en el navegador para verlo de forma interactiva.
 ---
 
 ## Estado del proyecto
+
+### Funcionalidad 006 — Verificación del email y recuperación de la contraseña (completa salvo QS-R)
+
+[`spec.md`](sdd/006-email-verification-password-reset/spec.md) *Aprobada* (rama `006-login-reset-send-email`), enmendada al planificar con la verificación automática solo fuera de producción (`EMAIL_AUTO_VERIFY`). [`plan.md`](sdd/006-email-verification-password-reset/plan.md) *Aprobado*, sin dependencias nuevas. [`tasks.md`](sdd/006-email-verification-password-reset/tasks.md): **45 de 46 tareas hechas**; falta T046, la guía QS-R contra producción, que queda para el responsable del proyecto. La guía manual [`quickstart.md`](sdd/006-email-verification-password-reset/quickstart.md) (QS-01 a QS-06, con emails reales y una API temporal con `EMAIL_AUTO_VERIFY=false`) está escrita, pero aún no se ha ejecutado.
+
+Lo que hace:
+- **Registro.** Envía con Resend (remitente `Kompitu <no-reply@mail.yandrydev.cloud>`) un enlace de verificación al email de la cuenta. La cuenta no puede iniciar sesión hasta abrirlo: con la contraseña correcta, el login responde `403 EMAIL_NOT_VERIFIED` (después del bloqueo y de la contraseña, para no revelar qué emails existen), que cuenta como intento fallido. Verificar no desbloquea. Si el envío falla, el registro responde `201` con un mensaje que lo avisa.
+- **`TOO_MANY_ATTEMPTS` dice cuánto falta**, en el mensaje y en la cabecera `Retry-After`, en el login, `PATCH /me/password` y `DELETE /me`. Las respuestas al origen del frontend llevan `Access-Control-Expose-Headers: Retry-After` para que el navegador le deje leerla desde otro origen.
+- **Rutas nuevas**, públicas y con el CSRF previo a la sesión: `POST /auth/verify-email` (`{ token }`), `POST /auth/resend-verification` y `POST /auth/forgot-password` (`{ email, turnstileToken }`, acciones de Turnstile `resend_verification` y `forgot_password`, siempre la misma respuesta `200`) y `POST /auth/reset-password` (`{ token, newPassword }`).
+- **Enlaces.** Llevan el token en el fragmento (`/verify-email#token=…`, `/reset-password#token=…`, con el origen de `CORS_ORIGIN`). Caducan a los 10 minutos, valen una sola vez también con peticiones simultáneas, invalidan los anteriores del mismo propósito y solo se guarda su huella. Como mucho se envía 1 email por minuto por cuenta y propósito. Un token inválido, usado, caducado o de otro propósito → `400 INVALID_EMAIL_TOKEN`.
+- **Restablecer la contraseña** cierra todas las sesiones, verifica el email y desbloquea el login.
+- **Cambia la 002:** `PATCH /me/password` cierra todas las sesiones, también la actual, y borra las cookies (sustituye a RF-27 de la 002).
+- **Emails** solo en español, en HTML con versión de texto plano y el diseño de Kompitu (`TaskFrontSDD/DESIGN.md`) adaptado a clientes de correo, con modo oscuro.
+
+Cómo está hecho:
+- **Datos.** Migración `20261219125441_email_verification`: columna `users.email_verified_at` (marca como verificadas todas las cuentas existentes) y tabla `email_tokens`, con una fila por cuenta y propósito. Se emite con un `INSERT … ON CONFLICT … WHERE created_at <= límite`, que sustituye el token anterior y aplica el límite de 1 por minuto en una sola sentencia, y se consume con un `DELETE … RETURNING` atómico. La limpieza periódica borra los caducados.
+- **Envío.** Puerto `AccountEmailSender`, con un adaptador que llama a la API de Resend con el `fetch` nativo (5 s, sin reintento, nunca lanza ni registra la clave o el token) y una plantilla HTML escrita a mano.
+- **Casos de uso.** Cinco nuevos (`SendEmailTokenUseCase`, `VerifyEmailUseCase`, `RequestEmailVerificationUseCase`, `RequestPasswordResetUseCase` y `ResetPasswordUseCase`) y el controlador propio `AccountEmailController`.
+- **Errores.** `AppError` lleva un `retryAfterSeconds` opcional, que el manejador de errores convierte en la cabecera `Retry-After`.
+- **Configuración.** `RESEND_API_KEY`, `EMAIL_FROM` y `EMAIL_AUTO_VERIFY`; producción no arranca con un remitente de `resend.dev` ni con la verificación automática.
+- **Comprobado:** 100 suites y 1383 tests en verde; p95 de `forgot-password` y `reset-password` muy por debajo de 300 ms; colecciones de Postman de la 001, la 002, la 004 y la 006 sin fallos (la de la 005 necesita `TURNSTILE_ENFORCE=true`).
+- **Despliegue:** primero el frontend con sus páginas `/verify-email` y `/reset-password`, y después la API (QS-R).
 
 ### Funcionalidad 005 — Protección frente a bots con Cloudflare Turnstile (completa salvo QS-R)
 

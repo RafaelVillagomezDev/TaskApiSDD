@@ -55,6 +55,14 @@ import { IssueCsrfTokenUseCase } from './modules/users/application/issue-csrf-to
 import { LoginUseCase } from './modules/users/application/login.use-case.js';
 import { LogoutUseCase } from './modules/users/application/logout.use-case.js';
 import { PurgeExpiredAuthDataUseCase } from './modules/users/application/purge-expired-auth-data.use-case.js';
+import { RequestEmailVerificationUseCase } from './modules/users/application/request-email-verification.use-case.js';
+import { RequestPasswordResetUseCase } from './modules/users/application/request-password-reset.use-case.js';
+import { ResetPasswordUseCase } from './modules/users/application/reset-password.use-case.js';
+import { SendEmailTokenUseCase } from './modules/users/application/send-email-token.use-case.js';
+import { VerifyEmailUseCase } from './modules/users/application/verify-email.use-case.js';
+import type { AccountEmailSender } from './modules/users/domain/account-email-sender.port.js';
+import { AccountEmailController } from './modules/users/infrastructure/account-email.controller.js';
+import { ResendAccountEmailSender } from './modules/users/infrastructure/resend-account-email-sender.adapter.js';
 import { RefreshSessionUseCase } from './modules/users/application/refresh-session.use-case.js';
 import { UpdateProfileUseCase } from './modules/users/application/update-profile.use-case.js';
 import { RegisterUserUseCase } from './modules/users/application/register-user.use-case.js';
@@ -73,6 +81,7 @@ import { MeController } from './modules/users/infrastructure/me.controller.js';
 import { createMeRouter } from './modules/users/infrastructure/me.routes.js';
 import { createPresessionCsrfMiddleware } from './modules/users/infrastructure/presession-csrf.middleware.js';
 import { PrismaCsrfTokenRepository } from './modules/users/infrastructure/prisma-csrf-token.repository.js';
+import { PrismaEmailTokenRepository } from './modules/users/infrastructure/prisma-email-token.repository.js';
 import { PrismaLoginAttemptRepository } from './modules/users/infrastructure/prisma-login-attempt.repository.js';
 import { PrismaSessionRepository } from './modules/users/infrastructure/prisma-session.repository.js';
 import { PrismaTurnstileTokenRepository } from './modules/users/infrastructure/prisma-turnstile-token.repository.js';
@@ -102,6 +111,7 @@ export interface Container extends AppContainer {
 // la API sin el tiempo de Cloudflare (RNF-01 de la 005); en producción no se pasa ninguna
 export interface ContainerOverrides {
   turnstileVerifier?: TurnstileVerifier;
+  accountEmailSender?: AccountEmailSender;
 }
 
 export function createContainer(overrides: ContainerOverrides = {}): Container {
@@ -197,6 +207,15 @@ export function createContainer(overrides: ContainerOverrides = {}): Container {
   const passwordHasher = new Argon2PasswordHasher();
   // Huellas de los tokens de Turnstile recibidos: un solo uso (RF-20 a RF-23 de la 005)
   const turnstileTokens = new PrismaTurnstileTokenRepository(prisma);
+  const emailTokens = new PrismaEmailTokenRepository(prisma);
+  // Emails de verificación y recuperación con Resend; los enlaces llevan al frontend de CORS_ORIGIN (D-5 de la 006)
+  const sendEmailToken = new SendEmailTokenUseCase(
+    emailTokens,
+    overrides.accountEmailSender ??
+      new ResendAccountEmailSender(config.email.resendApiKey, config.email.from, config.corsOrigin),
+    tokens,
+    clock,
+  );
   // Verificación con Cloudflare antes del login y el registro. Con una clave de prueba ni se reserva el token ni
   // se comprueba la acción (RF-06b, RF-33); producción no arranca con una (RF-19)
   const verifyTurnstile = new VerifyTurnstileUseCase(
@@ -209,15 +228,24 @@ export function createContainer(overrides: ContainerOverrides = {}): Container {
       checkReplayAndAction: !config.turnstile.usesTestSecret,
     },
   );
+  // Token de Turnstile obligatorio u opcional según TURNSTILE_ENFORCE (RF-15 a RF-17 de la 005)
+  const authBodySchemas = createAuthBodySchemas({ turnstileRequired: config.turnstile.enforce });
   const authRouter = createAuthRouter({
     controller: new AuthController(
       new IssueCsrfTokenUseCase(tokens, csrfTokens, clock),
-      new RegisterUserUseCase(users, passwordHasher, verifyTurnstile),
+      // Fuera de producción, EMAIL_AUTO_VERIFY=true crea las cuentas ya verificadas (RF-38 de la 006)
+      new RegisterUserUseCase(users, passwordHasher, verifyTurnstile, sendEmailToken, clock, config.email.autoVerify),
       new LoginUseCase(users, sessions, loginAttempts, passwordHasher, tokens, secretCipher, clock, verifyTurnstile),
       new LogoutUseCase(sessions, tokens, verifyCsrf),
       new RefreshSessionUseCase(sessions, tokens, new AesGcmGraceCipher(secretCipher), verifyCsrf, clock),
-      // Token de Turnstile obligatorio u opcional según TURNSTILE_ENFORCE (RF-15 a RF-17 de la 005)
-      createAuthBodySchemas({ turnstileRequired: config.turnstile.enforce }),
+      authBodySchemas,
+    ),
+    accountEmail: new AccountEmailController(
+      new VerifyEmailUseCase(emailTokens, users, tokens, clock),
+      new RequestEmailVerificationUseCase(users, sendEmailToken, verifyTurnstile),
+      new RequestPasswordResetUseCase(users, sendEmailToken, verifyTurnstile),
+      new ResetPasswordUseCase(emailTokens, users, sessions, loginAttempts, passwordHasher, tokens, clock),
+      authBodySchemas,
     ),
     presessionCsrf: createPresessionCsrfMiddleware({ tokens, csrfTokens, clock }),
   });
@@ -235,7 +263,7 @@ export function createContainer(overrides: ContainerOverrides = {}): Container {
   });
   // Limpieza de copias cifradas, tokens previos, sesiones y bloqueos caducados (D-12)
   const authCleanupScheduler = new AuthCleanupScheduler(
-    new PurgeExpiredAuthDataUseCase(sessions, csrfTokens, loginAttempts, turnstileTokens, clock),
+    new PurgeExpiredAuthDataUseCase(sessions, csrfTokens, loginAttempts, turnstileTokens, emailTokens, clock),
   );
 
   return {

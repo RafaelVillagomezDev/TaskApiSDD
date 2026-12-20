@@ -17,6 +17,7 @@ export function toUserDomain(row: UserRow): User {
     name: row.name,
     passwordHash: row.passwordHash,
     createdAt: row.createdAt,
+    emailVerifiedAt: row.emailVerifiedAt,
   });
 }
 

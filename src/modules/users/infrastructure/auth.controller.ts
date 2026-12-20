@@ -23,6 +23,11 @@ import type { AuthBodySchemas } from './user.schema.js';
 // Errores de la renovación con los que la sesión ya no existe: se borran sus cookies (contrato, POST /auth/refresh)
 const CLOSED_SESSION_ERRORS: ReadonlySet<ErrorCode> = new Set(['INVALID_REFRESH_TOKEN', 'SESSION_EXPIRED']);
 
+// La cuenta existe aunque el email de verificación no haya salido: se puede pedir otro (RF-07 de la 006)
+const REGISTERED_MESSAGE = 'Cuenta creada con éxito';
+const REGISTERED_WITHOUT_EMAIL_MESSAGE =
+  'Cuenta creada, pero no hemos podido enviarte el email de verificación: pide otro enlace';
+
 // Traduce HTTP ↔ casos de uso de /auth
 export class AuthController {
   constructor(
@@ -43,8 +48,9 @@ export class AuthController {
   // Responde solo con la cuenta: no abre sesión (RF-06)
   register: RequestHandler = async (req, res) => {
     const input = parseOrThrow(this.schemas.registerBodySchema, req.body);
-    const user = await this.registerUser.execute(input);
-    sendSuccess(res, 201, 'Cuenta creada con éxito', toUserResponse(user));
+    const { user, verificationEmail } = await this.registerUser.execute(input);
+    const message = verificationEmail === 'failed' ? REGISTERED_WITHOUT_EMAIL_MESSAGE : REGISTERED_MESSAGE;
+    sendSuccess(res, 201, message, toUserResponse(user));
   };
 
   // Los tokens de sesión van solo en cookies; en el cuerpo, la cuenta y el token CSRF (RF-07, RF-24, RNF-05). El

@@ -52,8 +52,8 @@ export interface SessionRepository {
     work: (record: RefreshTokenRecord | null, unit: RefreshUnitOfWork) => Promise<T>,
   ): Promise<T>;
   delete(sessionId: string): Promise<void>;
-  // Cierra todas las sesiones de la cuenta salvo una (RF-27)
-  deleteAllExcept(userId: string, keepSessionId: string): Promise<void>;
+  // Cierra todas las sesiones de la cuenta (RF-17 y RF-21 de la 006)
+  deleteAll(userId: string): Promise<void>;
   // Limpieza (D-12): sesiones caducadas y copias cifradas rotadas antes de `graceCutoff`
   deleteExpired(now: Date): Promise<void>;
   clearGraceTokens(graceCutoff: Date): Promise<void>;

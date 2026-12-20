@@ -13,6 +13,7 @@ import { GetPendingTaskUseCase } from '../../src/modules/tasks/task.facade.js';
 import { LocalDate } from '../../src/shared/domain/local-date.value-object.js';
 import { IntlTimeZoneAdapter } from '../../src/shared/infrastructure/time/intl-time-zone.adapter.js';
 import { truncateTables } from '../integration/test-database.helper.js';
+import { FakeAccountEmailSender } from '../support/fake-account-email-sender.adapter.js';
 import { FakeClock } from '../support/fake-clock.adapter.js';
 import { FakeTurnstileVerifier, turnstileTokenFor } from '../support/fake-turnstile-verifier.adapter.js';
 import { startTestServer, type TestServer } from '../support/test.container.js';
@@ -113,6 +114,8 @@ const chunks = <T>(items: T[], size: number) =>
 describe('rendimiento (RNF-01, CE-05, R-1)', () => {
   let container: Container;
   let server: TestServer;
+  // Resend simulado: el rendimiento mide la API, no el envío (RNF-01 de la 006)
+  const emailSender = new FakeAccountEmailSender();
   let today: LocalDate;
   const results: Record<string, number> = {};
 
@@ -148,7 +151,9 @@ describe('rendimiento (RNF-01, CE-05, R-1)', () => {
 
   beforeAll(async () => {
     process.env.TURNSTILE_SECRET = PERF_TURNSTILE_SECRET;
-    container = createContainer({ turnstileVerifier: new FakeTurnstileVerifier() });
+    // Cuentas verificadas al registrarse, para que el login de las pruebas entre (RF-38 de la 006)
+    process.env.EMAIL_AUTO_VERIFY = 'true';
+    container = createContainer({ turnstileVerifier: new FakeTurnstileVerifier(), accountEmailSender: emailSender });
     await truncateTables(container.prisma);
     server = await startTestServer(createApp(container));
     await signIn(server);
@@ -311,21 +316,68 @@ describe('rendimiento (RNF-01, CE-05, R-1)', () => {
     });
 
     it('PATCH /me/password', async () => {
-      // Alterna entre dos contraseñas; la sesión desde la que se cambia sigue abierta (RF-27)
-      const passwords = (index: number) =>
-        index % 2 === 0
-          ? { currentPassword: PASSWORD, newPassword: OTHER_PASSWORD }
-          : { currentPassword: OTHER_PASSWORD, newPassword: PASSWORD };
+      // Alterna entre dos contraseñas. Cambiarla cierra la sesión (RF-21 de la 006), así que antes de cada
+      // petición, fuera de la medida, se inicia sesión con la contraseña vigente
+      const current = (index: number) => (index % 2 === 0 ? PASSWORD : OTHER_PASSWORD);
+      const next = (index: number) => (index % 2 === 0 ? OTHER_PASSWORD : PASSWORD);
       expect(
-        await measure('PATCH /me/password', async (index) => [
-          '/me/password',
-          {
-            method: 'PATCH',
-            headers: { Cookie: authCookie, 'X-CSRF-Token': authCsrf },
-            body: JSON.stringify(passwords(index)),
-          },
-        ]),
+        await measure('PATCH /me/password', async (index) => {
+          const login = await server.request(
+            '/auth/login',
+            auth({ email: authEmail, password: current(index), turnstileToken: turnstileTokenFor('login') }),
+          );
+          if (login.status !== 200) throw new Error(`login antes del cambio: respuesta ${login.status}`);
+          const session = (await login.json()) as { data: { csrfToken: string } };
+          return [
+            '/me/password',
+            {
+              method: 'PATCH',
+              headers: { Cookie: cookiesFrom(login), 'X-CSRF-Token': session.data.csrfToken },
+              body: JSON.stringify({ currentPassword: current(index), newPassword: next(index) }),
+            },
+          ];
+        }),
       ).toBeLessThan(P95_LIMIT_MS);
+    });
+
+    describe('enlaces por email (RNF-01 de la 006)', () => {
+      // Una cuenta por petición y un juego por endpoint: con la misma cuenta, el límite de 1 por minuto dejaría
+      // de enviar (RF-25 de la 006)
+      const accountEmail = (kind: string, index: number) => `perf-${kind}-${stamp}-${index}@test.local`;
+      const forgot = (email: string) => auth({ email, turnstileToken: turnstileTokenFor('forgot_password') });
+
+      beforeAll(async () => {
+        await container.prisma.user.createMany({
+          data: ['olvido', 'restablecer'].flatMap((kind) =>
+            Array.from({ length: WARM_UP + SAMPLES }, (_, index) => ({
+              email: accountEmail(kind, index),
+              passwordHash: 'sin-uso-en-rendimiento',
+              emailVerifiedAt: new Date(),
+            })),
+          ),
+        });
+      });
+
+      it('POST /auth/forgot-password', async () => {
+        expect(
+          await measure('POST /auth/forgot-password', async (index) => [
+            '/auth/forgot-password',
+            forgot(accountEmail('olvido', index)),
+          ]),
+        ).toBeLessThan(P95_LIMIT_MS);
+      });
+
+      it('POST /auth/reset-password', async () => {
+        // El enlace de cada cuenta se pide fuera de la medida y se usa una sola vez
+        expect(
+          await measure('POST /auth/reset-password', async (index) => {
+            const email = accountEmail('restablecer', index);
+            await server.request('/auth/forgot-password', forgot(email));
+            const token = emailSender.lastTokenFor(email, 'reset_password');
+            return ['/auth/reset-password', auth({ token, newPassword: OTHER_PASSWORD })];
+          }),
+        ).toBeLessThan(P95_LIMIT_MS);
+      });
     });
   });
 

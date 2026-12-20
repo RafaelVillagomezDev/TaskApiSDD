@@ -1,6 +1,7 @@
 import type { Clock } from '../../../shared/domain/clock.port.js';
 import { AppError } from '../../../shared/domain/app.error.js';
 import type { LoginAttemptRepository } from '../domain/login-attempt.repository.js';
+import { tooManyAttemptsError } from '../domain/login-throttle.value-object.js';
 import type { PasswordHasher } from '../domain/password-hasher.port.js';
 import type { User } from '../domain/user.entity.js';
 import type { UserRepository } from '../domain/user.repository.js';
@@ -25,7 +26,7 @@ export class ConfirmPasswordUseCase {
     const throttle = await this.loginAttempts.find(user.email);
     // Bloqueada, ni se comprueba la contraseña ni cuenta otro fallo (RF-09)
     if (throttle.isLocked(now)) {
-      throw new AppError('TOO_MANY_ATTEMPTS');
+      throw tooManyAttemptsError(throttle, now);
     }
     if (!(await this.passwordHasher.verify(password, user.passwordHash))) {
       await this.loginAttempts.save(user.email, throttle.registerFailure(now));

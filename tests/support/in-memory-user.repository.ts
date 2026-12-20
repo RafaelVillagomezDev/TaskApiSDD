@@ -16,6 +16,7 @@ export class InMemoryUserRepository implements UserRepository {
     }
     const props: UserProps = {
       ...user,
+      emailVerifiedAt: user.emailVerifiedAt ?? null,
       id: randomUUID(),
       createdAt: new Date(Date.UTC(2026, 9, 28) + this.sequence++ * 1000),
     };
@@ -41,6 +42,11 @@ export class InMemoryUserRepository implements UserRepository {
 
   async updatePasswordHash(id: string, passwordHash: string): Promise<void> {
     this.require(id).passwordHash = passwordHash;
+  }
+
+  async markEmailVerified(id: string, at: Date): Promise<void> {
+    const row = this.require(id);
+    row.emailVerifiedAt ??= at;
   }
 
   async delete(id: string): Promise<void> {

@@ -1,9 +1,11 @@
 import { FakeClock } from '../../../../../tests/support/fake-clock.adapter.js';
 import { InMemoryCsrfTokenRepository } from '../../../../../tests/support/in-memory-csrf-token.repository.js';
+import { InMemoryEmailTokenRepository } from '../../../../../tests/support/in-memory-email-token.repository.js';
 import { InMemoryLoginAttemptRepository } from '../../../../../tests/support/in-memory-login-attempt.repository.js';
 import { InMemorySessionRepository } from '../../../../../tests/support/in-memory-session.repository.js';
 import { InMemoryTurnstileTokenRepository } from '../../../../../tests/support/in-memory-turnstile-token.repository.js';
 import { LoginThrottle } from '../../domain/login-throttle.value-object.js';
+import { emailTokenSchedule } from '../../domain/email-token.value-object.js';
 import { Session } from '../../domain/session.entity.js';
 import { PurgeExpiredAuthDataUseCase } from '../purge-expired-auth-data.use-case.js';
 
@@ -17,6 +19,7 @@ describe('PurgeExpiredAuthDataUseCase', () => {
   let csrfTokens: InMemoryCsrfTokenRepository;
   let loginAttempts: InMemoryLoginAttemptRepository;
   let turnstileTokens: InMemoryTurnstileTokenRepository;
+  let emailTokens: InMemoryEmailTokenRepository;
   let useCase: PurgeExpiredAuthDataUseCase;
 
   // Sesión abierta en `openedAt`, con huellas que identifican a cada una
@@ -49,7 +52,8 @@ describe('PurgeExpiredAuthDataUseCase', () => {
     csrfTokens = new InMemoryCsrfTokenRepository();
     loginAttempts = new InMemoryLoginAttemptRepository();
     turnstileTokens = new InMemoryTurnstileTokenRepository();
-    useCase = new PurgeExpiredAuthDataUseCase(sessions, csrfTokens, loginAttempts, turnstileTokens, clock);
+    emailTokens = new InMemoryEmailTokenRepository();
+    useCase = new PurgeExpiredAuthDataUseCase(sessions, csrfTokens, loginAttempts, turnstileTokens, emailTokens, clock);
   });
 
   it('borra las sesiones de 7 días sin renovar y deja las vigentes con sus refresh tokens (D-12)', async () => {
@@ -94,5 +98,14 @@ describe('PurgeExpiredAuthDataUseCase', () => {
     await turnstileTokens.reserve('vigente', now, new Date(now.getTime() + MINUTE));
     await useCase.execute();
     expect(turnstileTokens.hashes()).toEqual(['vigente']);
+  });
+
+  it('borra los tokens de email caducados y deja los vigentes (RF-27 de la 006)', async () => {
+    const issueAt = (tokenHash: string, purpose: 'verify_email' | 'reset_password', sentAt: Date) =>
+      emailTokens.issue({ userId: USER_ID, purpose, tokenHash, now: sentAt, ...emailTokenSchedule(sentAt) });
+    await issueAt('caducado', 'verify_email', new Date(clock.now().getTime() - 10 * MINUTE));
+    await issueAt('vigente', 'reset_password', new Date(clock.now().getTime() - 9 * MINUTE));
+    await useCase.execute();
+    expect(emailTokens.hashes()).toEqual(['vigente']);
   });
 });

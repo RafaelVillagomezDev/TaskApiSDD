@@ -47,6 +47,14 @@ export const ERROR_CODES = {
   INVALID_CREDENTIALS: { status: 401, precedence: 8, message: 'El email o la contraseña no son correctos.' },
   WRONG_PASSWORD: { status: 403, precedence: 8, message: 'La contraseña actual no es correcta.' },
   EMAIL_ALREADY_REGISTERED: { status: 409, precedence: 8, message: 'Ya existe una cuenta con ese email.' },
+  // Verificación del email y recuperación de la contraseña (spec 006, RF-29). En el login, EMAIL_NOT_VERIFIED va
+  // después de TOO_MANY_ATTEMPTS e INVALID_CREDENTIALS por el orden de comprobación (plan de la 006, 5.2)
+  EMAIL_NOT_VERIFIED: {
+    status: 403,
+    precedence: 8,
+    message: 'Tienes que verificar tu email antes de iniciar sesión: revisa tu correo o pide otro enlace.',
+  },
+  INVALID_EMAIL_TOKEN: { status: 400, precedence: 8, message: 'El enlace no es válido o ha caducado: pide uno nuevo.' },
   TASK_NOT_FOUND: { status: 404, precedence: 8, message: 'La tarea no existe o ya fue eliminada.' },
   // Sesiones pomodoro (spec 004). Todos en el orden 8; dentro del grupo, el orden de RF-63 lo da el orden de
   // comprobación de cada caso de uso: *_NOT_FOUND, INVALID_POMODORO_STATE, POMODORO_TASK_LIMIT y el resto

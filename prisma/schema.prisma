@@ -90,15 +90,17 @@ model UserTimeZone {
 
 // Cuenta de usuario (sdd/002). Borrarla borra en cascada todos sus datos (RF-29, D-9)
 model User {
-  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   // Recortado y en minúsculas: el índice único garantiza la unicidad sin mayúsculas (RF-03)
-  email        String   @unique @db.VarChar(254)
+  email           String    @unique @db.VarChar(254)
   // Cadena PHC de Argon2id: $argon2id$v=19$m=19456,p=1,t=2$<sal>$<hash> (D-2)
-  passwordHash String   @map("password_hash") @db.VarChar(255)
+  passwordHash    String    @map("password_hash") @db.VarChar(255)
   // Recortado; vacío → NULL (RF-05)
-  name         String?  @db.VarChar(100)
-  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  name            String?   @db.VarChar(100)
+  // Primera verificación del email; NULL = sin verificar y sin login (RF-01, RF-08 de la 006; plan de la 006, D-9)
+  emailVerifiedAt DateTime? @map("email_verified_at") @db.Timestamptz(3)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   tasks                Task[]
   alerts               Alert[]
@@ -108,8 +110,34 @@ model User {
   pomodoros            Pomodoro[]
   pomodoroTasks        PomodoroTask[]
   pomodoroAchievements PomodoroAchievement[]
+  emailTokens          EmailToken[]
 
   @@map("users")
+}
+
+// Propósito de un token de email (sdd/006): verificar el email o restablecer la contraseña
+enum EmailTokenPurpose {
+  verify_email
+  reset_password
+
+  @@map("email_token_purpose")
+}
+
+// Último token enviado por email de cada cuenta y propósito (sdd/006, plan §4). Solo su huella (RF-26); el
+// único (user_id, purpose) hace que un envío nuevo sustituya al anterior (RF-24, D-1)
+model EmailToken {
+  tokenHash String            @id @map("token_hash") @db.Char(64)
+  userId    String            @map("user_id") @db.Uuid
+  user      User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  purpose   EmailTokenPurpose
+  // Instante del envío: base del límite de 1 por minuto (RF-25)
+  createdAt DateTime          @map("created_at") @db.Timestamptz(3)
+  // Envío + 10 minutos (RF-23)
+  expiresAt DateTime          @map("expires_at") @db.Timestamptz(3)
+
+  @@unique([userId, purpose])
+  @@index([expiresAt])
+  @@map("email_tokens")
 }
 
 // Sesión abierta en un login. Solo se guardan huellas SHA-256 de sus tokens (RNF-06, D-1)
