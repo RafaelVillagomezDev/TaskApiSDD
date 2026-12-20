@@ -46,6 +46,7 @@ Los tokens se consumen con un `DELETE … RETURNING user_id` atómico, filtrado 
 | `domain/error-code.constant.ts` | Modificado | `EMAIL_NOT_VERIFIED` (`403`) e `INVALID_EMAIL_TOKEN` (`400`) en el orden 8, con los mensajes de la spec. |
 | `domain/app.error.ts` | Modificado | Cuarto parámetro opcional `retryAfterSeconds?: number`, guardado como propiedad de solo lectura (D-7). |
 | `infrastructure/http/error-handler.middleware.ts` | Modificado | Si el `AppError` trae `retryAfterSeconds`, escribe la cabecera `Retry-After` (RF-37). |
+| `infrastructure/http/cors.middleware.ts` | Modificado | Al origen permitido le añade `Access-Control-Expose-Headers: Retry-After`, para que el frontend lea la cabecera desde otro origen (RF-37, enmienda del 2026-12-20). |
 | `infrastructure/config/app.config.ts` | Modificado | Lee y valida `RESEND_API_KEY`, `EMAIL_FROM` y `EMAIL_AUTO_VERIFY`. `AppConfig` gana `email: { resendApiKey, from, autoVerify }`. En producción rechaza un remitente de `resend.dev` y `EMAIL_AUTO_VERIFY=true` (RF-33, RF-34, RF-39, RF-40). |
 
 ### `src/modules/users/`
@@ -234,6 +235,10 @@ Una tabla, un enum, una columna, dos puertos, un valor de dominio, cinco casos d
 | RF-23 a RF-28 | `email-token.value-object.ts`, `prisma-email-token.repository.ts`, `purge-expired-auth-data.use-case.ts`, `user.schema.ts` |
 | RF-30 a RF-32, RNF-06 | `resend-account-email-sender.adapter.ts`, `account-email.template.ts` |
 | RF-33, RF-34, RF-39, RF-40 | `app.config.ts` |
-| RF-35 a RF-37 | `verify-email.use-case.ts`, `login-throttle.value-object.ts`, `app.error.ts`, `error-handler.middleware.ts` |
+| RF-35 a RF-37 | `verify-email.use-case.ts`, `login-throttle.value-object.ts`, `app.error.ts`, `error-handler.middleware.ts`, `cors.middleware.ts` |
 | RNF-01 | `api.perf.test.ts` |
 | RNF-02 a RNF-05 | adaptador, `send-email-token.use-case.ts`, `crypto-token.adapter.ts`, fakes |
+
+## Registro de cambios
+
+- **2026-12-20** — Enmienda de RF-37 (spec, 2026-12-20): `cors.middleware.ts` expone `Retry-After` al origen permitido. Nueva tarea T047.

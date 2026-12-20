@@ -6,6 +6,8 @@ import { sendSuccess } from './response-envelope.helper.js';
 // Cabeceras que el frontend puede enviar (RF-36) y tiempo que el navegador recuerda la respuesta previa
 const ALLOWED_HEADERS = 'Content-Type, X-CSRF-Token, X-Client-Time, X-Timezone';
 const PREFLIGHT_MAX_AGE_SECONDS = 600;
+// Cabeceras de respuesta que el frontend puede leer desde su origen: Retry-After no es visible por defecto (RF-37 de la 006)
+const EXPOSED_HEADERS = 'Retry-After';
 
 // Petición previa de CORS: OPTIONS con Origin y el método que el navegador quiere usar
 export function isPreflight(req: Request): boolean {
@@ -19,6 +21,7 @@ export function createCorsMiddleware(allowedOrigin: string): RequestHandler {
     if (req.header('origin') === allowedOrigin) {
       res.setHeader('Access-Control-Allow-Origin', allowedOrigin);
       res.setHeader('Access-Control-Allow-Credentials', 'true');
+      res.setHeader('Access-Control-Expose-Headers', EXPOSED_HEADERS);
       res.vary('Origin');
     }
     next();

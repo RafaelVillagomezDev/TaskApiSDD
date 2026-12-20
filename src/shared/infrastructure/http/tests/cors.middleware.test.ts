@@ -51,10 +51,16 @@ describe('CORS (RF-35, RF-36)', () => {
       expect(response.headers.get('vary')).toMatch(/Origin/);
     });
 
+    it('al origen del frontend le deja leer la cabecera Retry-After (RF-37 de la 006)', async () => {
+      const response = await server.request('/things', { headers: { Origin: FRONTEND } });
+      expect(response.headers.get('access-control-expose-headers')).toBe('Retry-After');
+    });
+
     it('a otro origen no le da ninguna cabecera CORS (RF-35)', async () => {
       const response = await server.request('/things', { headers: { Origin: OTHER } });
       expect(response.headers.get('access-control-allow-origin')).toBeNull();
       expect(response.headers.get('access-control-allow-credentials')).toBeNull();
+      expect(response.headers.get('access-control-expose-headers')).toBeNull();
     });
 
     it('sin Origin (Postman, curl) responde como siempre y sin cabeceras CORS (S-06)', async () => {

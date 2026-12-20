@@ -248,6 +248,9 @@ Spec: `sdd/006-email-verification-password-reset/spec.md` (Aprobada) · Plan: `s
   - Verifica: ejecutar QS-R a mano. Queda para el usuario, como QS-R de las funcionalidades anteriores.
   - Guía escrita en `quickstart.md` (QS-R); su ejecución en producción queda pendiente.
 
+- [x] T047 [Rob] `Access-Control-Expose-Headers: Retry-After` en las respuestas al origen permitido, para que el frontend lea `Retry-After` desde otro origen (enmienda de RF-37, 2026-12-20). Tests: el middleware la añade al origen del frontend y no a otro origen; un login bloqueado desde el origen del frontend responde `429` con `Retry-After` y la cabecera expuesta (RF-37) — `shared/infrastructure/http/cors.middleware.ts`, `shared/infrastructure/http/tests/cors.middleware.test.ts`, `users/infrastructure/tests/auth.routes.test.ts`
+  - Hecho (2026-12-20): los dos tests fallaban antes del cambio y pasan después; suite completa con 100 suites y 1385 tests en verde y `tsc --noEmit` sin errores.
+
 ### Checkpoint Robustez
 - `dce pnpm test`, `dce pnpm test:coverage` y `dce pnpm test:perf` pasan; `./scripts/sonar-scan.sh` → quality gate en verde.
 - Principio V: `grep -rnE "from ['\"](express|@prisma/client|zod|argon2|node:crypto)" src/modules/*/domain src/modules/*/application src/shared/domain src/shared/application` no devuelve resultados.
@@ -276,7 +279,7 @@ Spec: `sdd/006-email-verification-password-reset/spec.md` (Aprobada) · Plan: `s
 | RF-30 a RF-32 | T011, T012, T013, T014 |
 | RF-33, RF-34, RF-39, RF-40 | T001, T002, T046 |
 | RF-35 | T021, T025 |
-| RF-36, RF-37 | T004, T005, T008, T022, T023, T026 |
+| RF-36, RF-37 | T004, T005, T008, T022, T023, T026, T047 |
 | RNF-01 | T041 |
 | RNF-02, RNF-03 | T001, T013, T017, Checkpoint Robustez |
 | RNF-04 | T018 (usa `TokenService.randomToken()`, 256 bits) |

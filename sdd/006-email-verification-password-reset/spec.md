@@ -22,6 +22,7 @@ Esta spec **amplía** la 002 (`sdd/002-user-accounts/spec.md`) y la 005 (`sdd/00
 | RF-09 de la 002 (bloqueo tras 5 fallos) | Ampliado: también cuenta como fallo un login con la contraseña correcta de una cuenta sin verificar (RF-09). Verificar el email no desbloquea (RF-35); restablecer la contraseña sí (RF-19). `TOO_MANY_ATTEMPTS` indica el tiempo que queda de bloqueo en el mensaje y en la cabecera `Retry-After` (RF-36, RF-37). |
 | RF-27 de la 002 (cambiar la contraseña mantiene abierta la sesión desde la que se hace) | **Sustituido** por RF-21: cambiar la contraseña cierra todas las sesiones de la cuenta, también la actual, y borra sus cookies. |
 | RF-34 de la 002 (precedencia de errores), ampliado por RF-63 de la 004 y RF-14 de la 005 | Ampliado con `EMAIL_NOT_VERIFIED` e `INVALID_EMAIL_TOKEN` en el nivel de los errores de negocio (RF-29). |
+| RF-35 de la 002 (CORS con credenciales) | Ampliado: las respuestas al origen del frontend exponen la cabecera `Retry-After` (RF-37). |
 | RF-01 de la 005 (rutas que llevan `turnstileToken`) | Ampliado a `POST /auth/resend-verification` y `POST /auth/forgot-password`, con sus propias acciones (RF-10). |
 
 La 001, la 003 y la 004 no cambian.
@@ -135,7 +136,7 @@ Cada RF sigue un patrón EARS: ubicuo («El sistema deberá…»), por evento (�
 ### Bloqueo por intentos fallidos
 - **RF-35** — Cuando se verifica el email de una cuenta (RF-04), el sistema deberá mantener los intentos fallidos y el bloqueo de su email (RF-09 de la 002).
 - **RF-36** — Cuando rechaza una petición con `TOO_MANY_ATTEMPTS`, el sistema deberá indicar en el mensaje los minutos que faltan para que acabe el bloqueo, redondeados hacia arriba (`1 minuto` en singular).
-- **RF-37** — Cuando rechaza una petición con `TOO_MANY_ATTEMPTS`, el sistema deberá enviar la cabecera `Retry-After` con los segundos que faltan para que acabe el bloqueo, redondeados hacia arriba.
+- **RF-37** — Cuando rechaza una petición con `TOO_MANY_ATTEMPTS`, el sistema deberá enviar la cabecera `Retry-After` con los segundos que faltan para que acabe el bloqueo, redondeados hacia arriba, y permitir que el frontend la lea desde su origen (`Access-Control-Expose-Headers: Retry-After` en las respuestas al origen permitido de RF-35 de la 002).
 
 ### Configuración
 - **RF-33** — Si falta la clave del servicio de envío de emails o el remitente, entonces el sistema deberá negarse a arrancar.
@@ -287,6 +288,7 @@ Retry-After: 702
 - Registro con el envío del email fallido → la cuenta existe, el registro responde `201` con el mensaje de aviso y el usuario pide otro enlace (RF-07, HU-02).
 - Cuenta sin verificar que inicia sesión 5 veces con la contraseña correcta → la sexta responde `TOO_MANY_ATTEMPTS` con el tiempo restante (RF-09, RF-36). Si verifica el email, sigue bloqueada hasta que acaba el bloqueo (RF-35); si restablece la contraseña, se desbloquea al momento (RF-19).
 - Bloqueo al que le quedan 30 segundos → mensaje «en 1 minuto» y `Retry-After: 30` (RF-36, RF-37).
+- Frontend en otro origen que la API (`kompitu.yandrydev.cloud` y `apikompitu.yandrydev.cloud`; `localhost:5173` y `localhost:3000`) → sin `Access-Control-Expose-Headers`, el navegador oculta `Retry-After` al frontend; con ella, el frontend muestra los minutos restantes (RF-37).
 - Doble clic en el enlace de verificación → la primera petición verifica; la segunda responde `INVALID_EMAIL_TOKEN` (RF-23). El frontend puede ofrecer iniciar sesión.
 - Dos peticiones simultáneas con el mismo token de recuperación → solo una cambia la contraseña; la otra responde `INVALID_EMAIL_TOKEN` (RF-23).
 - Dos enlaces de recuperación pedidos con más de 1 minuto de diferencia → solo vale el último (RF-24).
@@ -352,3 +354,4 @@ Retry-After: 702
 - **2026-12-19** — Creación a partir de la petición del responsable del proyecto (verificación del email con Resend, recuperación de la contraseña, enlaces de 10 minutos y un solo uso, volver a iniciar sesión tras cambiar la contraseña y tras registrarse) y de las seis clarificaciones. Sin marcas `[NEEDS CLARIFICATION]`. Estado → *Clarificada*, pendiente de la aprobación del responsable del proyecto.
 - **2026-12-19** — Seis decisiones más del responsable del proyecto y casos límite de varios dispositivos: RF-07 (aviso en el registro si falla el envío), RF-09 (`EMAIL_NOT_VERIFIED` cuenta como fallo), RF-11, RF-32 (token en el fragmento) y RF-35 a RF-37 (verificar no desbloquea; tiempo restante y `Retry-After` en `TOO_MANY_ATTEMPTS`); tabla de relación con la 002, HU-01, contrato, casos límite, S-03 y S-05 actualizados. Aprobada por el responsable del proyecto. Estado → *Aprobada*.
 - **2026-12-19** — Enmienda tras la aprobación, detectada al planificar: verificación automática solo fuera de producción (RF-38 a RF-40, S-06), para que Postman y los E2E puedan iniciar sesión tras registrarse. Confirmada por el responsable del proyecto. Estado: *Aprobada*.
+- **2026-12-20** — Enmienda tras la aprobación, detectada al planificar la 006 del frontend y aprobada por el responsable del proyecto: `Retry-After` no es una cabecera que el navegador exponga por defecto a una petición entre orígenes, así que el frontend no podía leerla. RF-37 añade `Access-Control-Expose-Headers: Retry-After` para el origen permitido; nueva fila en la tabla de relación con la 002 y un caso límite. Estado: *Aprobada*.

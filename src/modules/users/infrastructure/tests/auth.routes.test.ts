@@ -826,6 +826,22 @@ describe('rutas de /auth', () => {
       });
     });
 
+    it('bloqueado desde el origen del frontend → Retry-After expuesto para que el navegador lo lea (RF-37)', async () => {
+      const token = await registered(EMAIL);
+      for (let attempt = 0; attempt < 5; attempt++) {
+        expect((await login({ email: EMAIL, password: PASSWORD }, token)).status).toBe(403);
+      }
+      const { response, status } = await call('/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': token, Origin: FRONTEND_ORIGIN },
+        body: JSON.stringify(withTurnstileToken({ email: EMAIL, password: PASSWORD }, 'login')),
+      });
+      expect(status).toBe(429);
+      expect(response.headers.get('retry-after')).toBe(String(15 * 60));
+      expect(response.headers.get('access-control-allow-origin')).toBe(FRONTEND_ORIGIN);
+      expect(response.headers.get('access-control-expose-headers')).toBe('Retry-After');
+    });
+
     it('flujo completo: registro → login 403 → verificar → login 200 (HU-01)', async () => {
       const token = await registered(EMAIL);
       expect((await login({ email: EMAIL, password: PASSWORD }, token)).status).toBe(403);
