@@ -73,6 +73,7 @@ import { createPresessionCsrfMiddleware } from '../../src/modules/users/infrastr
 import { createSessionMiddleware } from '../../src/modules/users/infrastructure/session.middleware.js';
 import { createRequestContextMiddleware } from '../../src/shared/infrastructure/http/request-context.middleware.js';
 import { IntlTimeZoneAdapter } from '../../src/shared/infrastructure/time/intl-time-zone.adapter.js';
+import { FakeAccountDeletedNotifier } from './fake-account-deleted-notifier.adapter.js';
 import { FakeAccountEmailSender } from './fake-account-email-sender.adapter.js';
 import { FakeClock } from './fake-clock.adapter.js';
 import { FakePasswordHasher } from './fake-password-hasher.adapter.js';
@@ -115,6 +116,8 @@ export interface TestContainer extends AppContainer {
   turnstileTokens: InMemoryTurnstileTokenRepository;
   // Resend simulado y huellas de los tokens de email (RNF-05 de la 006)
   accountEmailSender: FakeAccountEmailSender;
+  // Aviso de baja simulado (RNF-03 de la 007)
+  accountDeletedNotifier: FakeAccountDeletedNotifier;
   emailTokens: InMemoryEmailTokenRepository;
 }
 
@@ -198,6 +201,7 @@ export function createTestContainer(options: TestContainerOptions = {}): TestCon
     checkReplayAndAction: !turnstileTestSecret,
   });
   const accountEmailSender = new FakeAccountEmailSender();
+  const accountDeletedNotifier = new FakeAccountDeletedNotifier();
   const emailTokens = new InMemoryEmailTokenRepository();
   const sendEmailToken = new SendEmailTokenUseCase(emailTokens, accountEmailSender, tokens, clock);
   const authBodySchemas = createAuthBodySchemas({ turnstileRequired: turnstileEnforce });
@@ -226,7 +230,7 @@ export function createTestContainer(options: TestContainerOptions = {}): TestCon
       new GetProfileUseCase(users),
       new UpdateProfileUseCase(users),
       new ChangePasswordUseCase(confirmPassword, users, sessions, passwordHasher),
-      new DeleteAccountUseCase(confirmPassword, users, loginAttempts),
+      new DeleteAccountUseCase(confirmPassword, users, loginAttempts, accountDeletedNotifier, !emailAutoVerify),
       new GetSessionCsrfTokenUseCase(sessions, secretCipher),
     ),
     session,
@@ -278,6 +282,7 @@ export function createTestContainer(options: TestContainerOptions = {}): TestCon
     turnstileVerifier,
     turnstileTokens,
     accountEmailSender,
+    accountDeletedNotifier,
     emailTokens,
     corsOrigin: FRONTEND_ORIGIN,
     routers: [authRouter, meRouter, taskRouter, streakRouter, alertRouter, pomodoroRouter],

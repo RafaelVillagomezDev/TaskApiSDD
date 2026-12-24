@@ -67,11 +67,90 @@ const DARK_MODE_STYLES = `
       .k-divider { border-color: #34312D !important; }
     }`;
 
-function renderHtml(copy: EmailCopy, content: AccountEmailContent): string {
-  const link = escapeHtml(content.link);
-  const note = copy.note
-    ? `<p class="k-text" style="margin:16px 0 0;font-size:16px;line-height:1.6;color:#2A2622;">${copy.note}</p>`
-    : '';
+// Botón del email: texto y destino
+export interface EmailButton {
+  label: string;
+  href: string;
+}
+
+// Contenido de un email cualquiera; la plantilla pone el diseño (plan de la 007, 5.2)
+export interface EmailContent {
+  subject: string;
+  title: string;
+  // Para el saludo; null → «Hola,»
+  greetingName: string | null;
+  paragraphs: string[];
+  button: EmailButton | null;
+  // Etiqueta destacada bajo el botón (la caducidad de los enlaces de la 006)
+  badge: string | null;
+  note: string | null;
+  // Línea pequeña fuera de la tarjeta
+  footer: string | null;
+}
+
+const TEXT_STYLE = 'font-size:16px;line-height:1.6;color:#2A2622;';
+const PARAGRAPH_GAP = '0 0 16px';
+const LAST_PARAGRAPH_GAP = '0 0 24px';
+
+function paragraphsHtml(lines: string[]): string {
+  return lines
+    .map((line, index) => {
+      const margin = index === lines.length - 1 ? LAST_PARAGRAPH_GAP : PARAGRAPH_GAP;
+      return `<p class="k-text" style="margin:${margin};${TEXT_STYLE}">${escapeHtml(line)}</p>`;
+    })
+    .join('\n              ');
+}
+
+function buttonHtml(button: EmailButton): string {
+  const href = escapeHtml(button.href);
+  return `<table role="presentation" cellpadding="0" cellspacing="0" border="0">
+                <tr>
+                  <td class="k-button" style="border-radius:8px;background-color:#0F6E66;">
+                    <a class="k-button" href="${href}" style="display:inline-block;padding:12px 24px;font-size:16px;line-height:24px;font-weight:600;color:#FFFDFA;text-decoration:none;border-radius:8px;background-color:#0F6E66;">${escapeHtml(button.label)}</a>
+                  </td>
+                </tr>
+              </table>`;
+}
+
+function fallbackHtml(button: EmailButton): string {
+  const href = escapeHtml(button.href);
+  return `<hr class="k-divider" style="margin:24px 0;border:0;border-top:1px solid #E7E2DB;">
+              <p class="k-muted" style="margin:0;font-size:14px;line-height:1.5;color:#6B645C;">${FALLBACK_INTRO}<br><a class="k-link" href="${href}" style="color:#0F6E66;word-break:break-all;">${href}</a></p>`;
+}
+
+function badgeHtml(badge: string): string {
+  return `<p style="margin:16px 0 0;"><span class="k-badge" style="display:inline-block;padding:2px 8px;border-radius:9999px;font-size:12px;line-height:1.4;font-weight:500;background-color:#FBEFD9;color:#8A5A0C;">${escapeHtml(badge)}</span></p>`;
+}
+
+function noteHtml(note: string): string {
+  return `<p class="k-text" style="margin:16px 0 0;${TEXT_STYLE}">${escapeHtml(note)}</p>`;
+}
+
+function footerHtml(footer: string): string {
+  return `
+          <tr>
+            <td class="k-muted" style="padding:16px 0 0;font-size:12px;line-height:1.4;color:#6B645C;">${escapeHtml(footer)}</td>
+          </tr>`;
+}
+
+// Bloques opcionales del cuerpo de la tarjeta, en orden; los ausentes no dejan línea
+function cardBodyHtml(content: EmailContent): string {
+  const { button, badge, note } = content;
+  return [
+    `<p class="k-text" style="margin:${PARAGRAPH_GAP};${TEXT_STYLE}">${escapeHtml(greeting(content.greetingName))}</p>`,
+    paragraphsHtml(content.paragraphs),
+    button ? buttonHtml(button) : null,
+    badge ? badgeHtml(badge) : null,
+    // La nota conserva su línea aunque falte: así los emails de la 006 salen idénticos (CE-03 de la 007)
+    note ? noteHtml(note) : '',
+    button ? fallbackHtml(button) : null,
+  ]
+    .filter((block): block is string => block !== null)
+    .join('\n              ');
+}
+
+function renderHtml(content: EmailContent): string {
+  const subject = escapeHtml(content.subject);
   return `<!DOCTYPE html>
 <html lang="es">
 <head>
@@ -79,7 +158,7 @@ function renderHtml(copy: EmailCopy, content: AccountEmailContent): string {
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
   <meta name="supported-color-schemes" content="light dark">
-  <title>${copy.subject}</title>
+  <title>${subject}</title>
   <style>${DARK_MODE_STYLES}
   </style>
 </head>
@@ -93,25 +172,10 @@ function renderHtml(copy: EmailCopy, content: AccountEmailContent): string {
           </tr>
           <tr>
             <td class="k-card" style="background-color:#FFFDFA;border:1px solid #E7E2DB;border-radius:12px;padding:24px;">
-              <h1 class="k-text" style="margin:0 0 16px;font-size:22px;line-height:1.4;font-weight:600;color:#2A2622;">${copy.title}</h1>
-              <p class="k-text" style="margin:0 0 16px;font-size:16px;line-height:1.6;color:#2A2622;">${escapeHtml(greeting(content.name))}</p>
-              <p class="k-text" style="margin:0 0 24px;font-size:16px;line-height:1.6;color:#2A2622;">${copy.intro}</p>
-              <table role="presentation" cellpadding="0" cellspacing="0" border="0">
-                <tr>
-                  <td class="k-button" style="border-radius:8px;background-color:#0F6E66;">
-                    <a class="k-button" href="${link}" style="display:inline-block;padding:12px 24px;font-size:16px;line-height:24px;font-weight:600;color:#FFFDFA;text-decoration:none;border-radius:8px;background-color:#0F6E66;">${copy.button}</a>
-                  </td>
-                </tr>
-              </table>
-              <p style="margin:16px 0 0;"><span class="k-badge" style="display:inline-block;padding:2px 8px;border-radius:9999px;font-size:12px;line-height:1.4;font-weight:500;background-color:#FBEFD9;color:#8A5A0C;">${EXPIRY_NOTICE}</span></p>
-              ${note}
-              <hr class="k-divider" style="margin:24px 0;border:0;border-top:1px solid #E7E2DB;">
-              <p class="k-muted" style="margin:0;font-size:14px;line-height:1.5;color:#6B645C;">${FALLBACK_INTRO}<br><a class="k-link" href="${link}" style="color:#0F6E66;word-break:break-all;">${link}</a></p>
+              <h1 class="k-text" style="margin:0 0 16px;font-size:22px;line-height:1.4;font-weight:600;color:#2A2622;">${escapeHtml(content.title)}</h1>
+              ${cardBodyHtml(content)}
             </td>
-          </tr>
-          <tr>
-            <td class="k-muted" style="padding:16px 0 0;font-size:12px;line-height:1.4;color:#6B645C;">${IGNORE_NOTICE}</td>
-          </tr>
+          </tr>${content.footer ? footerHtml(content.footer) : ''}
         </table>
       </td>
     </tr>
@@ -120,23 +184,36 @@ function renderHtml(copy: EmailCopy, content: AccountEmailContent): string {
 </html>`;
 }
 
-function renderText(copy: EmailCopy, content: AccountEmailContent): string {
-  return [
-    greeting(content.name),
-    '',
-    copy.intro,
-    '',
-    `${copy.button}: ${content.link}`,
-    '',
-    `${EXPIRY_NOTICE}.`,
-    ...(copy.note ? [copy.note] : []),
-    '',
-    IGNORE_NOTICE,
-  ].join('\n');
+// Texto plano con el mismo contenido y orden que el HTML; cada bloque, separado por una línea en blanco
+function renderText(content: EmailContent): string {
+  const { button, badge, note, footer } = content;
+  const closing = [badge ? `${badge}.` : null, note].filter((line): line is string => line !== null);
+  const blocks = [
+    greeting(content.greetingName),
+    ...content.paragraphs,
+    button ? `${button.label}: ${button.href}` : null,
+    closing.length > 0 ? closing.join('\n') : null,
+    footer,
+  ];
+  return blocks.filter((block): block is string => block !== null).join('\n\n');
 }
 
-// Email de la cuenta en HTML y texto plano con el mismo contenido (RF-31, RNF-06; plan de la 006, 5.6 y D-8)
+// Email en HTML y texto plano con el mismo contenido (RF-05 y RNF-04 de la 007; RF-31 y RNF-06 de la 006)
+export function renderEmail(content: EmailContent): RenderedEmail {
+  return { subject: content.subject, html: renderHtml(content), text: renderText(content) };
+}
+
+// Emails con token de la 006: su contenido sobre la plantilla común (RF-31; plan de la 006, 5.6 y D-8)
 export function renderAccountEmail(content: AccountEmailContent): RenderedEmail {
   const copy = COPY[content.kind];
-  return { subject: copy.subject, html: renderHtml(copy, content), text: renderText(copy, content) };
+  return renderEmail({
+    subject: copy.subject,
+    title: copy.title,
+    greetingName: content.name,
+    paragraphs: [copy.intro],
+    button: { label: copy.button, href: content.link },
+    badge: EXPIRY_NOTICE,
+    note: copy.note,
+    footer: IGNORE_NOTICE,
+  });
 }

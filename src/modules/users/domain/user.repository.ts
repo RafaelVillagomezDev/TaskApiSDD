@@ -12,5 +12,6 @@ export interface UserRepository {
   // Marca el email como verificado en `at`, solo si aún no lo estaba: conserva la primera fecha (D-9 de la 006)
   markEmailVerified(id: string, at: Date): Promise<void>;
   // Borra la cuenta y, en cascada, todos sus datos (RF-29, D-9)
-  delete(id: string): Promise<void>;
+  // true si ha borrado la fila; false si ya no existía (RF-02 y D-4 de la 007)
+  delete(id: string): Promise<boolean>;
 }

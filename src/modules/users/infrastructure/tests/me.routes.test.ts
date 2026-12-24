@@ -7,9 +7,12 @@ import {
   startTestServer,
   type TestContainer,
   type TestServer,
+  userIdOf,
   withTurnstileToken,
 } from '../../../../../tests/support/test.container.js';
 import { createApp } from '../../../../app.factory.js';
+
+const jest = import.meta.jest;
 
 interface Envelope {
   success: boolean;
@@ -414,6 +417,48 @@ describe('rutas de /me', () => {
       expect((await deleteMe({ password: TEST_PASSWORD }, { 'X-CSRF-Token': 'cualquiera' })).body.error?.code).toBe(
         'MISSING_TOKEN',
       );
+    });
+
+    describe('aviso de baja (007)', () => {
+      // Con EMAIL_AUTO_VERIFY=false se envía el aviso (RF-04), pero la cuenta nace sin verificar y no puede iniciar
+      // sesión: se registra, se marca verificada en el repositorio y se inicia sesión
+      const signInVerified = async () => {
+        await signIn(server).catch(() => undefined);
+        await container.users.markEmailVerified(await userIdOf(container), container.clock.now());
+        return signIn(server);
+      };
+      const restartWithNotices = async () => {
+        await server.close();
+        container = createTestContainer({ email: { autoVerify: false } });
+        server = await startTestServer(createApp(container));
+      };
+      const DELETED = { success: true, status: 200, message: 'Cuenta eliminada con éxito', data: null };
+
+      it('tras borrar la cuenta envía un aviso a su email; la respuesta no cambia (RF-01, CE-01)', async () => {
+        await restartWithNotices();
+        const { body } = await deleteMe({ password: TEST_PASSWORD }, await signInVerified());
+        expect(body).toEqual(DELETED);
+        expect(container.accountDeletedNotifier.notices).toEqual([{ to: 'ana@example.com', name: 'Ana' }]);
+      });
+
+      it('si el aviso falla, la cuenta queda borrada y la respuesta es la misma (RF-03)', async () => {
+        await restartWithNotices();
+        const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+        const session = await signInVerified();
+        container.accountDeletedNotifier.failFromNow();
+        const { status, body } = await deleteMe({ password: TEST_PASSWORD }, session);
+        expect(status).toBe(200);
+        expect(body).toEqual(DELETED);
+        expect(container.users.count()).toBe(0);
+        expect(warn).toHaveBeenCalledWith(JSON.stringify({ event: 'ACCOUNT_DELETED_EMAIL_FAILED' }));
+        warn.mockRestore();
+      });
+
+      it('con EMAIL_AUTO_VERIFY=true borra la cuenta sin enviar ningún aviso (RF-04)', async () => {
+        const { body } = await deleteMe({ password: TEST_PASSWORD }, await signIn(server));
+        expect(body).toEqual(DELETED);
+        expect(container.accountDeletedNotifier.notices).toEqual([]);
+      });
     });
 
     it('solo borra la cuenta de la sesión (RF-21)', async () => {

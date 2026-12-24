@@ -1,4 +1,5 @@
-import { RESEND_EMAILS_URL, ResendAccountEmailSender } from '../resend-account-email-sender.adapter.js';
+import { ResendAccountEmailSender } from '../resend-account-email-sender.adapter.js';
+import { RESEND_EMAILS_URL } from '../resend-email.client.js';
 
 const jest = import.meta.jest;
 
