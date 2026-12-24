@@ -62,6 +62,7 @@ import { SendEmailTokenUseCase } from './modules/users/application/send-email-to
 import { VerifyEmailUseCase } from './modules/users/application/verify-email.use-case.js';
 import type { AccountEmailSender } from './modules/users/domain/account-email-sender.port.js';
 import { AccountEmailController } from './modules/users/infrastructure/account-email.controller.js';
+import { ResendAccountDeletedNotifier } from './modules/users/infrastructure/resend-account-deleted-notifier.adapter.js';
 import { ResendAccountEmailSender } from './modules/users/infrastructure/resend-account-email-sender.adapter.js';
 import { RefreshSessionUseCase } from './modules/users/application/refresh-session.use-case.js';
 import { UpdateProfileUseCase } from './modules/users/application/update-profile.use-case.js';
@@ -256,7 +257,14 @@ export function createContainer(overrides: ContainerOverrides = {}): Container {
       new GetProfileUseCase(users),
       new UpdateProfileUseCase(users),
       new ChangePasswordUseCase(confirmPassword, users, sessions, passwordHasher),
-      new DeleteAccountUseCase(confirmPassword, users, loginAttempts),
+      // Aviso de baja tras borrar la cuenta; no se envía con EMAIL_AUTO_VERIFY=true (RF-01, RF-04 de la 007)
+      new DeleteAccountUseCase(
+        confirmPassword,
+        users,
+        loginAttempts,
+        new ResendAccountDeletedNotifier(config.email.resendApiKey, config.email.from, config.corsOrigin),
+        !config.email.autoVerify,
+      ),
       new GetSessionCsrfTokenUseCase(sessions, secretCipher),
     ),
     session,

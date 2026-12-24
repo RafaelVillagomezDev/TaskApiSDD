@@ -47,7 +47,8 @@ export class PrismaUserRepository implements UserRepository {
   }
 
   // Las claves foráneas en cascada borran los datos de la cuenta en el mismo DELETE (RF-29, D-9)
-  async delete(id: string): Promise<void> {
-    await this.prisma.user.deleteMany({ where: { id } });
+  async delete(id: string): Promise<boolean> {
+    const { count } = await this.prisma.user.deleteMany({ where: { id } });
+    return count > 0;
   }
 }

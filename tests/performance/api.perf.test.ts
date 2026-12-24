@@ -340,6 +340,35 @@ describe('rendimiento (RNF-01, CE-05, R-1)', () => {
       ).toBeLessThan(P95_LIMIT_MS);
     });
 
+    // Con Argon2id real y el borrado en cascada (RNF-01 de la 007). Con EMAIL_AUTO_VERIFY=true no se envía el aviso
+    // (RF-04 de la 007), y RNF-01 excluye el tiempo de Resend. Cada petición borra una cuenta nueva, creada y con la
+    // sesión iniciada fuera de la medida
+    it('DELETE /me', async () => {
+      expect(
+        await measure('DELETE /me', async (index) => {
+          const email = `perf-baja-${stamp}-${index}@test.local`;
+          await server.request(
+            '/auth/register',
+            auth({ email, password: PASSWORD, turnstileToken: turnstileTokenFor('register') }),
+          );
+          const login = await server.request(
+            '/auth/login',
+            auth({ email, password: PASSWORD, turnstileToken: turnstileTokenFor('login') }),
+          );
+          if (login.status !== 200) throw new Error(`login antes de la baja: respuesta ${login.status}`);
+          const session = (await login.json()) as { data: { csrfToken: string } };
+          return [
+            '/me',
+            {
+              method: 'DELETE',
+              headers: { Cookie: cookiesFrom(login), 'X-CSRF-Token': session.data.csrfToken },
+              body: JSON.stringify({ password: PASSWORD }),
+            },
+          ];
+        }),
+      ).toBeLessThan(P95_LIMIT_MS);
+    });
+
     describe('enlaces por email (RNF-01 de la 006)', () => {
       // Una cuenta por petición y un juego por endpoint: con la misma cuenta, el límite de 1 por minuto dejaría
       // de enviar (RF-25 de la 006)

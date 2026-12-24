@@ -49,8 +49,8 @@ export class InMemoryUserRepository implements UserRepository {
     row.emailVerifiedAt ??= at;
   }
 
-  async delete(id: string): Promise<void> {
-    this.rows.delete(id);
+  async delete(id: string): Promise<boolean> {
+    return this.rows.delete(id);
   }
 
   // Ayuda para los tests: número de cuentas

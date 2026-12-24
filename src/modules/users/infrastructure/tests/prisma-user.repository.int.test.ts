@@ -67,6 +67,12 @@ describe('PrismaUserRepository', () => {
     expect(await prisma.refreshToken.count({ where: { sessionId: session.id } })).toBe(0);
   });
 
+  it('borrar dice si ha borrado la fila: true la primera vez y false la segunda (RF-02 y D-4 de la 007)', async () => {
+    const { id } = await repository.create(newUser());
+    expect(await repository.delete(id)).toBe(true);
+    expect(await repository.delete(id)).toBe(false);
+  });
+
   it('no puede existir una tarea sin cuenta: la clave foránea la rechaza (RF-33)', async () => {
     await expect(
       prisma.task.create({
